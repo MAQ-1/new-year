@@ -1,24 +1,170 @@
-import { Stage } from './core/stage.ts'
-import { deskShot } from './core/shots.ts'
-import { loadSheet, loadMotion } from './paper/data.ts'
-import { Sheet } from './paper/sheet.ts'
-import { Ink } from './paper/ink.ts'
-import { Desk } from './desk/desk.ts'
-import { lettering } from './paper/lettering.ts'
-import { U } from './core/materials.ts'
-const stage = new Stage(document.getElementById('view') as HTMLCanvasElement)
-const [d] = await Promise.all([loadSheet(), document.fonts.load('440 20px Fraunces'), document.fonts.load('500 20px Caveat')])
-const sheet = new Sheet(d, stage.portrait), ink = new Ink(stage.renderer, 480, stage.portrait), desk = new Desk(stage)
-sheet.u.uInk.value = ink.target.texture; sheet.u.uText.value = lettering(stage.portrait, 480, 'top', stage.renderer); sheet.u.uWrite.value.set(1.3, 0)
-stage.scene.add(sheet.mesh, desk.group)
-const fit = () => { stage.resize(); const [w, h] = stage.portrait ? [3, 4] : [4, 3]; const s = deskShot(stage.aspect, w!, h!); Object.assign(stage.shot, s); desk.arrange(s.hw, s.hd, w!, h!) }
-fit(); addEventListener('resize', fit)
-loadMotion(d).then((m) => { sheet.setMotion(m); (window as any).ready = true })
-const loop = (t: number) => { requestAnimationFrame(loop); U.uTime.value = t / 1000; desk.update(0.016, stage.studio.uStudio.value); ink.flush(); stage.render() }
-requestAnimationFrame(loop)
-Object.assign(window, { stage, sheet, ink, desk })
-import { Pip, rest } from './pip/pip.ts'
 import * as THREE from 'three'
-const pip = new Pip(); stage.scene.add(pip.group); pip.group.scale.setScalar(0.5); pip.group.rotation.x = -Math.PI / 2 + 0.2; pip.group.position.set(-0.5, 0.05, 0.6)
-const poses: any[] = [rest(), { ...rest(), mouth: 'grin', armA: [2.6, 0.3], armB: [-2.6, -0.3], up: 0.1, brow: 1 }, { ...rest(), lean: 0.3, footA: { x: 0.16, y: 0 }, footB: { x: -0.15, y: 0.06 }, armA: [-0.7, 0.8], armB: [0.8, 0.7], wind: 0.9 }, { ...rest(), prop: 'map', armA: [0.9, 1.0], mouth: 'wobble', brow: 0.6, browTilt: 0.35, head: 0.15 }]
-Object.assign(window, { pip, THREE, show(i: number, s = 1.7) { let n = 0; const go = () => { requestAnimationFrame(go); pip.apply(poses[i], 0.016); n++ }; go(); pip.group.scale.setScalar(s); pip.group.position.set(-0.05, 0.1, 1.05) } })
+import './styles/main.css'
+import { Stage } from './core/stage.ts'
+import { U } from './core/materials.ts'
+import { Sound } from './core/audio.ts'
+import { deskShot, worldShot } from './core/shots.ts'
+import { type V2, clamp, damp, smooth } from './core/math.ts'
+import { Desk } from './desk/desk.ts'
+import { type Drawing, type Stroke, fromCode, littleJourney, pack, pageSize, read, strokeLength, toCode, trace, unpack } from './draw/path.ts'
+import { loadMotion, loadSheet } from './paper/data.ts'
+import { Ink } from './paper/ink.ts'
+import { lettering } from './paper/lettering.ts'
+import { Sheet, THICK } from './paper/sheet.ts'
+import { Film } from './film.ts'
+import { Pip } from './pip/pip.ts'
+import * as P from './pip/poses.ts'
+import { Interface } from './ui/interface.ts'
+import { Letter } from './ui/letter.ts'
+import { postcard } from './ui/postcard.ts'
+
+type State = 'loading' | 'desk' | 'film' | 'world' | 'letter'
+const DEV = import.meta.env.DEV || new URLSearchParams(location.search).has('dev')
+
+class App {
+  state: State = 'loading'
+  stage: Stage; sheet!: Sheet; ink!: Ink; desk!: Desk; pip = new Pip(); sound = new Sound(); ui: Interface; letter: Letter
+  film: Film | null = null; strokes: Stroke[] = []; code = ''
+  private page: [number, number] = [4, 3]; private portrait = false; private pen: { id: number; last: V2; t: number; speed: number } | null = null
+  private quiet = 0; private ready = false; private going = false; private demo: { t: number; s: Stroke; i: number } | 'done' | null = null; private idle = 0; private auto: { s: Stroke; t: number; i: number } | null = null
+  private ray = new THREE.Raycaster(); private nd = new THREE.Vector2(); private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -THICK); private v = new THREE.Vector3(); private words: THREE.Texture | null = null
+  private drag: { x: number; y: number; x0: number; y0: number; t: number; moved: boolean } | null = null; private vel = { x: 0, y: 0 }; private touches = new Map<number, V2>(); private pinch = 0; private zoom = 1; private zoomTo = 1; private lastTouch = 0; private pips = 0; private pipAt = -9; private bird = { t: 14, on: false }; private last = 0
+  private ro = new ResizeObserver(() => this.fit())
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.stage = new Stage(canvas); this.letter = new Letter(this.stage)
+    this.ui = new Interface({ go: () => this.go(), redo: () => this.redo(), again: () => void this.again(), sound: () => this.sound.toggle(), letter: () => this.openLetter(), closeLetter: () => this.closeLetter(), card: (f) => this.card(f), link: (mine) => location.origin + location.pathname + (mine ? `#w=${this.code}` : ''), skip: () => this.skip(), tapDraw: () => { this.sound.wake(); this.tapped({ x: 0, y: -0.3 }) }, on: this.sound.on })
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.ui.trouble() }); canvas.addEventListener('webglcontextrestored', () => location.reload())
+  }
+  async load() {
+    const fonts = Promise.race([Promise.all(['440 20px Fraunces', '640 20px Fraunces', '500 20px Caveat'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 2500))]), [d] = await Promise.all([loadSheet(), fonts]), st = this.stage
+    const shared = location.hash.startsWith('#w=') ? unpack(fromCode(location.hash.slice(3)) ?? new Uint8Array()) : null
+    this.portrait = shared ? shared.portrait : st.portrait; this.page = pageSize(this.portrait)
+    this.desk = new Desk(st); this.sheet = new Sheet(d, this.portrait); this.ink = new Ink(st.renderer, [288, 384, 480][st.tier]!, this.portrait); this.sheet.u.uInk.value = this.ink.target.texture; st.scene.add(this.desk.group, this.sheet.mesh); this.write(); this.fit(); this.listen()
+    this.state = 'desk'; this.ro.observe(document.getElementById('stage')!); requestAnimationFrame(this.frame); document.body.classList.add('here')
+    loadMotion(d).then((m) => { this.sheet.setMotion(m); this.ready = true; if (DEV) (window as unknown as { ready: boolean }).ready = true }).catch(() => setTimeout(() => loadMotion(d).then((m) => { this.sheet.setMotion(m); this.ready = true }).catch(() => this.ui.trouble()), 2500))
+    if (shared) this.play(shared)
+  }
+  private write(after: 'top' | 'bottom' = 'top') { this.words?.dispose(); this.words = this.sheet.u.uText.value = lettering(this.portrait, [300, 400, 480][this.stage.tier]!, after, this.stage.renderer) }
+  private fit() {
+    this.stage.resize(); if (this.state === 'loading' || (this.state === 'desk' && !this.film)) { if (this.sheet && !this.strokes.length && !this.pen && !this.auto && this.stage.portrait !== this.portrait) { this.portrait = this.stage.portrait; this.page = pageSize(this.portrait); this.sheet.orient(this.portrait); this.ink.resize(this.portrait); this.demo = this.demo && 'done'; this.write() } }
+    const s = deskShot(this.stage.aspect, ...this.page), { hw, hd, ...shot } = s; if (this.state === 'desk' || this.state === 'loading') Object.assign(this.stage.shot, shot); this.desk?.arrange(hw, hd, ...this.page); this.film?.shoot()
+  }
+
+  // ---- the page
+  private aim(e: { clientX: number; clientY: number }) { this.nd.set((e.clientX / this.stage.w) * 2 - 1, 1 - (e.clientY / this.stage.h) * 2); this.stage.aim(); this.ray.setFromCamera(this.nd, this.stage.camera) }
+  /** Screen point to page point, through the real perspective. */
+  toPage(e: { clientX: number; clientY: number }): V2 | null { this.aim(e); const p = this.ray.ray.intersectPlane(this.plane, this.v); return p ? { x: p.x, y: -p.z } : null }
+  private inside(p: V2, m = 0) { return Math.abs(p.x) < this.page[0] / 2 - m && Math.abs(p.y) < this.page[1] / 2 - m }
+  private hold(p: V2, lift = 0) { this.desk.hold(p.x, -p.y, lift) }
+
+  private listen() {
+    const c = this.stage.renderer.domElement
+    c.addEventListener('pointerdown', (e) => {
+      this.sound.wake(); this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (this.state === 'desk' && !this.pen && !this.going && !this.auto && e.isPrimary && e.button === 0) {
+        const p = this.toPage(e); if (!p || !this.inside(p, 0.03)) return; e.preventDefault(); c.setPointerCapture(e.pointerId)
+        if (this.demo !== 'done') { if (this.demo) this.ink.clear(); this.demo = 'done' } this.unprepare(); this.ui.tools(false); this.pen = { id: e.pointerId, last: p, t: e.timeStamp, speed: 0 }; this.strokes.push([p]); this.ink.begin(p); this.hold(p); this.quiet = 0
+      } else if (this.state === 'world') { this.lastTouch = 0; if (this.touches.size === 2) { const [a, b] = [...this.touches.values()] as [V2, V2]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y) / this.zoomTo; this.drag = null } else { this.drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: e.timeStamp, moved: false }; this.vel.x = this.vel.y = 0; try { c.setPointerCapture(e.pointerId) } catch { /* gone already */ } } }
+    })
+    c.addEventListener('pointermove', (e) => {
+      if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (this.pen?.id === e.pointerId) {
+        const many = e.getCoalescedEvents?.() ?? [], all = many.length ? many : [e]
+        for (const q of all) { const p = this.toPage(q); if (!p) continue; p.x = clamp(p.x, -this.page[0] / 2 + 0.05, this.page[0] / 2 - 0.05); p.y = clamp(p.y, -this.page[1] / 2 + 0.05, this.page[1] / 2 - 0.05); const d = Math.hypot(p.x - this.pen.last.x, p.y - this.pen.last.y); if (d < 0.004) continue; const dt = Math.max(1, q.timeStamp - this.pen.t) / 1000; this.pen.speed = this.pen.speed * 0.6 + (d / dt) * 0.4; this.pen.last = p; this.pen.t = q.timeStamp; this.strokes.at(-1)!.push(p); this.ink.move(p, this.pen.speed) }
+        this.sound.scratch(this.pen.speed); this.hold(this.pen.last); this.quiet = 0
+      } else if (this.state === 'desk' && e.pointerType === 'mouse' && !this.auto && !this.going) { const p = this.toPage(e), on = !!p && this.inside(p); c.style.cursor = on ? 'none' : ''; if (on) { this.hold(p, 0.13); if (this.demo && this.demo !== 'done') { this.ink.clear(); this.demo = 'done' } } else if (!this.pen) this.desk.release() }
+      else if (this.state === 'world') {
+        if (this.touches.size === 2 && this.pinch) { const [a, b] = [...this.touches.values()] as [V2, V2]; this.zoomTo = clamp(Math.hypot(a.x - b.x, a.y - b.y) / this.pinch, 0.8, 1.7) }
+        else if (this.drag) { const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y; if (Math.hypot(e.clientX - this.drag.x0, e.clientY - this.drag.y0) > 7) this.drag.moved = true; if (this.drag.moved) { const k = 5.2 / Math.min(this.stage.w, this.stage.h); this.turn(dx * k, dy * k); this.vel.x = this.vel.x * 0.5 + dx * k * 30; this.vel.y = this.vel.y * 0.5 + dy * k * 30 } this.drag.x = e.clientX; this.drag.y = e.clientY; this.lastTouch = 0 }
+        else if (e.pointerType === 'mouse') { this.aim(e); c.style.cursor = this.ray.intersectObject(this.pip.hit, false).length ? 'pointer' : 'grab' }
+      }
+    })
+    const up = (e: PointerEvent) => {
+      this.touches.delete(e.pointerId); if (this.touches.size < 2) this.pinch = 0
+      if (this.pen?.id === e.pointerId) { this.pen = null; this.ink.end(); this.sound.scratch(0); this.hold(this.strokes.at(-1)!.at(-1)!, 0.16); this.quiet = 0.0001; const L = this.strokes.reduce((n, s) => n + strokeLength(s), 0); if (L < 0.12) { const at = this.strokes[0]![0]!; this.tapped(at); return } this.ui.tools(true); setTimeout(() => this.prepare(), 60) }
+      if (this.drag && this.state === 'world') { if (!this.drag.moved && e.timeStamp - this.drag.t < 600 && e.type === 'pointerup') this.touch(e); this.drag = null }
+    }
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up)
+    c.addEventListener('wheel', (e) => { if (this.state === 'world') { e.preventDefault(); this.zoomTo = clamp(this.zoomTo * Math.exp(-e.deltaY * 0.0012), 0.8, 1.7); this.lastTouch = 0 } }, { passive: false })
+    c.addEventListener('contextmenu', (e) => e.preventDefault())
+    // Safari would otherwise zoom the page while someone draws or turns the planet
+    c.addEventListener('touchmove', (e) => { if (e.cancelable) e.preventDefault() }, { passive: false }); document.addEventListener('gesturestart', (e) => { if (this.state !== 'letter') e.preventDefault() })
+    document.addEventListener('visibilitychange', () => { this.sound.hush(document.hidden); this.last = 0 })
+    addEventListener('keydown', (e) => { if (e.target instanceof HTMLButtonElement) return; if (this.state === 'desk' && (e.key === 'Enter' || e.key === ' ')) { this.sound.wake(); this.strokes.length ? this.go() : this.tapped({ x: 0, y: -0.3 }) } if (this.state === 'world') { const k = { ArrowLeft: [-0.3, 0], ArrowRight: [0.3, 0], ArrowUp: [0, -0.2], ArrowDown: [0, 0.2] }[e.key]; if (k) { this.vel.x += k[0]! * 5; this.vel.y += k[1]! * 5; this.lastTouch = 0 } } })
+    addEventListener('hashchange', () => { if (location.hash.startsWith('#w=') && location.hash.slice(3) !== this.code) location.reload() })
+  }
+  /** Someone tapped instead of drawing: draw a small journey for them around that spot. */
+  private tapped(at: V2) { if (this.state !== 'desk' || this.auto || this.going) return; this.unprepare(); this.demo = 'done'; this.ink.clear(); this.strokes = []; this.auto = { s: littleJourney(at, this.portrait), t: 0, i: 0 }; this.ui.tools(false); this.quiet = 0 }
+  /** A shared world: its line draws itself, then the story plays. */
+  private play(d: Drawing) { this.demo = 'done'; this.auto = { s: d.strokes.flat(), t: -0.9, i: 0 }; this.shared = d }
+  private shared: Drawing | null = null
+  private redo() { this.unprepare(); this.ink.clear(); this.strokes = []; this.quiet = 0; this.ui.tools(false); this.desk.release(); this.sound.rustle() }
+
+  private unprepare() { if (this.film && this.state === 'desk') { this.film.dispose(); this.film = null; this.stage.scene.add(this.sheet.mesh) } }
+  /** Builds the world while the visitor is deciding, so nothing stutters later. */
+  private prepare() {
+    if (this.film || this.pen || !this.strokes.length || this.state !== 'desk' || !this.ready) return
+    const bytes = pack({ portrait: this.portrait, strokes: this.strokes }), d = unpack(bytes); if (!d) return; const path = trace(d), traits = read(path, bytes); this.code = toCode(bytes)
+    const low = path.pts.filter((p) => p.y > this.page[1] / 2 - 0.85).length > path.pts.length * 0.03, foot = path.pts.filter((p) => p.y < -this.page[1] / 2 + 0.6).length; this.write(low && foot === 0 ? 'bottom' : 'top')
+    this.film = new Film(this.stage, this.sheet, this.desk, this.pip, this.sound, path, traits, { caption: (t) => this.ui.caption(t), greeting: (n) => this.ui.greeting(n), arrived: () => this.arrive() })
+    const f = this.film; f.planet.root.visible = f.planet.air.visible = true; for (const o of [f.planet.root, f.planet.air]) o.traverse((x) => { if (x instanceof THREE.Mesh) x.visible = true }); this.pip.group.visible = false; void this.stage.renderer.compileAsync(this.stage.scene, this.stage.camera).catch(() => {}); f.planet.root.visible = f.planet.air.visible = false
+  }
+  private go() { if (this.state !== 'desk' || !this.strokes.length) return; this.going = true; this.ui.tools(false) }
+  private begin() { this.prepare(); if (!this.film) return; this.going = false; this.state = 'film'; this.desk.release(); this.stage.renderer.domElement.style.cursor = ''; this.pip.group.visible = true; this.film.update(0); this.sound.pop(); this.ui.film(true); try { history.replaceState(null, '', location.pathname + location.search) } catch { /* sandboxed */ } }
+  private skip() { if (this.state === 'film' && this.film) { this.film.seek(this.film.mark.plant); this.ui.caption(null) } }
+  private arrive() { this.state = 'world'; this.ui.film(false); this.ui.arrived(); this.lastTouch = 0; this.act('idle') }
+
+  // ---- the little world
+  private actT = 0; private actName = ''
+  private act(name: 'idle' | 'wave' | 'giggle' | 'cheer' | 'spin' | 'sit' | 'toss') { this.actName = name; this.actT = U.uTime.value; const t0 = this.actT, idle = P.breathe; this.film!.act = (t) => { const s = t - t0; if (name === 'idle') return idle(t); if (name === 'wave') return s < 1.9 ? P.wave(s) : idle(t); if (name === 'giggle') return s < 1.1 ? P.giggle(s) : idle(t); if (name === 'cheer') return s < 2 ? P.cheer(s) : idle(t); if (name === 'spin') { this.pip.facing = Math.floor(s / 0.16) % 2 && s < 1.3 ? -1 : 1; return s < 1.3 ? P.spinPose(s) : idle(t) } if (name === 'toss') return s < 1.5 ? P.toss(s) : idle(t); const p = P.sit(t); p.lookY = 0.7; p.lookX = 0.8 * Math.sin(t * 0.3); return p } }
+  private turn(dx: number, dy: number) { const s = this.film!.spin; s.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(dy, dx, 0, 'YXZ'))).normalize() }
+  private touch(e: PointerEvent) {
+    const f = this.film!; this.aim(e); if (this.ray.intersectObject(this.pip.hit, false).length) { const t = U.uTime.value; this.pips = t - this.pipAt < 2.2 ? this.pips + 1 : 1; this.pipAt = t; const n = this.pips % 5; this.act(n === 1 ? 'wave' : n === 2 ? 'giggle' : n === 3 ? 'cheer' : n === 4 ? 'spin' : 'giggle'); this.sound.giggle(); return }
+    const flag = f.planet.flag; flag.getWorldPosition(this.v); this.v.y += 0.4; if (this.ray.ray.distanceToPoint(this.v.add(new THREE.Vector3(0.15, 0, 0))) < 0.24) { f.planet.celebrate(false); this.sound.cheer(); this.act('cheer'); return }
+    const k = f.planet.poke(this.ray); this.sound.tap(k); if (k === 'whale' || k === 'heartflower') this.act('cheer')
+  }
+  private openLetter() { if (this.state !== 'world') return; this.state = 'letter'; this.act('toss'); this.zoomTo = 1; this.vel.x = this.vel.y = 0; this.ui.panel(true); setTimeout(() => { this.sound.whoosh(); this.pip.group.updateMatrixWorld(); this.v.set(0.42, 0.72, 0.15).applyMatrix4(this.pip.group.matrixWorld); this.letter.open(this.v, this.ui.letterBox(), () => this.sound.rustle(), () => this.ui.letter(true)) }, 620) }
+  private closeLetter() { if (this.state !== 'letter') return; this.ui.letter(false); this.sound.rustle(); this.letter.close(() => { this.state = 'world'; this.ui.panel(false); this.act('wave'); this.lastTouch = 0 }) }
+  private async card(format: 'story' | 'square' | 'wide') { const f = this.film!, spin = f.spin.clone(); f.spin.identity(); const name = f.act; f.act = (t) => { const p = P.wave(0.14); void t; return p }; f.update(0); for (let i = 0; i < 40; i++) this.pip.apply(P.wave(0.14), 0.03); const b = await postcard(this.stage, format, () => this.fit()); f.spin.copy(spin); f.act = name; return b }
+
+  private async again() {
+    if (this.state !== 'world' || !this.film) return; await this.ui.veil(true); const f = this.film; this.film = null; f.dispose(); this.pip.group.removeFromParent(); this.state = 'desk'; this.shared = null; this.strokes = []; this.auto = null; this.going = false; this.quiet = 0; this.idle = 0; this.demo = 'done'; this.zoom = this.zoomTo = 1; this.code = ''; const st = this.stage, u = this.sheet.u
+    st.scene.add(this.sheet.mesh); st.studio.uStudio.value = 0; U.uLeaves.value = 1; U.uRim.value = 0; U.uGrow.value = -1; st.light([-4.6, 6.2, -2.6], [0, 0, 0], 4.4); st.sky.intensity = 1.5; st.sun.intensity = 3; this.desk.pool(0, 0, 0); this.sound.mood(0, 0)
+    this.portrait = st.portrait; this.page = pageSize(this.portrait); this.sheet.orient(this.portrait); this.ink.resize(this.portrait); u.uSoft.value = 1; u.uWrinkle.value = 0.12; u.uGlow.value = 0; u.uErase.value.set(0, 0); u.uWrite.value.set(0, 0); this.write(); this.fit(); this.ui.reset(); await this.ui.veil(false)
+  }
+
+  private step(dt: number) {
+    const u = this.sheet.u; if (this.state === 'desk') {
+      u.uWrite.value.x = Math.min(1.3, u.uWrite.value.x + dt * 0.95); this.idle += dt
+      if (this.auto) { const a = this.auto, speed = Math.max(3.4, strokeLength(a.s) / 2.6); a.t += dt; if (a.t > 0) { let go = speed * dt; if (!a.i) { this.ink.begin(a.s[0]!); a.i = 1; this.strokes = [a.s] } while (go > 0 && a.i < a.s.length) { const p = a.s[a.i]!, q = a.s[a.i - 1]!; go -= Math.hypot(p.x - q.x, p.y - q.y); this.ink.move(p, speed); a.i++ } this.sound.scratch(speed); this.hold(a.s[Math.min(a.i, a.s.length - 1)]!); if (a.i >= a.s.length) { this.ink.end(); this.sound.scratch(0); if (this.shared) { this.strokes = this.shared.strokes; this.portrait = this.shared.portrait } this.auto = null; this.desk.release(); setTimeout(() => { this.prepare(); this.going = true }, 350) } } else this.hold(a.s[0]!, 0.3) }
+      else if (this.going) { if (this.ready) this.begin() }
+      else if (this.quiet > 0 && !this.pen) { this.quiet += dt; if (this.quiet > 0.4 && !this.film) this.prepare(); if (this.quiet > 0.7) this.desk.release(); if (this.quiet > 3.4) this.go() }
+      else if (!this.strokes.length && !this.demo && this.idle > 5.5) { const w = this.page[0] * 0.3, y = -0.35; this.demo = { t: 0, i: 0, s: Array.from({ length: 60 }, (_, i) => ({ x: (i / 59 - 0.5) * 2 * w, y: y + 0.24 * Math.sin((i / 59) * 8.2) })) } }
+      else if (this.demo && this.demo !== 'done') { const d = this.demo; d.t += dt; if (d.t < 0.7) this.hold(d.s[0]!, 0.25 * (1 - smooth(0.4, 0.7, d.t))); else { const want = Math.min(d.s.length, Math.floor((d.t - 0.7) * 38)); if (!d.i && want) { this.ink.begin(d.s[0]!); d.i = 1 } while (d.i < want) this.ink.move(d.s[d.i++]!, 9); if (d.i < d.s.length) this.hold(d.s[d.i]!); else if (d.t < 3.4) this.desk.release(); else { this.ink.clear(); this.demo = 'done' } } }
+    } else if (this.film) {
+      const f = this.film; f.update(dt)
+      if (this.state === 'world') {
+        this.lastTouch += dt; if (!this.drag) { this.turn(this.vel.x * dt, this.vel.y * dt); this.vel.x *= Math.exp(-2.3 * dt); this.vel.y *= Math.exp(-2.3 * dt); if (this.lastTouch > 7) { f.spin.slerp(new THREE.Quaternion(), 1 - Math.exp(-0.9 * smooth(7, 9, this.lastTouch) * dt)); this.zoomTo = damp(this.zoomTo, 1, 0.7, dt) } }
+        const t = U.uTime.value; if (this.actName !== 'sit' && this.lastTouch > 16 && t - this.actT > 4) this.act('sit'); if (this.actName === 'sit' && this.lastTouch < 1) this.act('idle')
+        this.bird.t -= dt; if (this.bird.t < 0) { this.bird.on = !this.bird.on; this.bird.t = this.bird.on ? 7 : 24 + Math.random() * 20 }
+      }
+      if (this.state !== 'film') { this.zoom = damp(this.zoom, this.zoomTo, 7, dt); this.stage.shot.dist /= this.zoom; const home = worldShot(this.stage.aspect); this.stage.shot.y = home.y + 0.28 * Math.max(0, this.zoom - 1); f.planet.perch = damp(f.planet.perch, this.bird.on && this.state === 'world' && this.actName !== 'spin' ? 1 : 0, 1.4, dt); this.v.set(0, 1.03, 0).applyMatrix4(this.pip.group.matrixWorld).sub(f.planet.air.position); f.planet.perchAt.copy(this.v) }
+    }
+  }
+  private frame = (now: number) => {
+    requestAnimationFrame(this.frame); if (document.hidden) return; const raw = this.last ? now - this.last : 16; this.last = now; if (this.frozen) return
+    this.advance(Math.min(raw, 60) / 1000); this.stage.pace(raw)
+  }
+  frozen = false
+  advance(dt: number) { U.uTime.value += dt; this.step(dt); this.desk.update(dt, this.stage.studio.uStudio.value); this.letter.update(); this.ink.flush(); this.sound.update(); this.stage.render() }
+
+  /** For the tests: draws a line and jumps to a moment of the film. */
+  debug = {
+    draw: (s: Stroke[]) => { this.demo = 'done'; this.unprepare(); this.ink.clear(); this.strokes = s; this.ink.draw(s); this.sheet.u.uWrite.value.x = 1.3 },
+    at: (t: number | string, wait = 0) => { this.prepare(); if (this.state === 'desk') this.begin(); const f = this.film!; let T = typeof t === 'number' ? t : 0; if (typeof t === 'string') { const m = /^(\w+)([+-][\d.]+)?$/.exec(t)!; T = (m[1] === 'journey' ? 0 : f.mark[m[1] as keyof Film['mark']]) + +(m[2] ?? 0) } if (T > 1) f.seek(Math.max(0, T - 0.8)); this.frozen = true; const n = Math.round((T - f.t) * 60); for (let i = 0; i < n; i++) { U.uTime.value += 1 / 60; f.update(1 / 60) } for (let i = 0; i < wait * 60; i++) { U.uTime.value += 1 / 60; f.update(1 / 60) } this.advance(0) },
+  }
+}
+
+const canvas = document.getElementById('view') as HTMLCanvasElement
+try { const app = new App(canvas); if (DEV) Object.assign(window, { app, U, THREE }); app.load().catch((e) => { console.error(e); app.ui.trouble() }) } catch (e) { console.error(e); document.body.classList.add('plain') }

@@ -42,7 +42,7 @@ export class Sheet {
       fragmentPars: /* glsl */ `uniform sampler2D uInk,uText; uniform vec2 uWrite,uErase,uPage; uniform float uSoft,uWrinkle,uGlow; uniform vec3 uRoad; varying vec2 vPage; varying vec3 vSoft,vLand; varying vec4 vInfo;
         float relief(vec2 p){ vec4 t=texture2D(uPaper,p*.31); return t.b*uWrinkle*.16+t.r*.0035+texture2D(uPaper,p*1.3).a*.0022; }`,
       fragment: /* glsl */ `
-        vec2 uvp=vPage/uPage+.5; vec4 big=texture2D(uPaper,vPage*.21+.3), fib=texture2D(uPaper,vPage*.62); float ao=vInfo.x, top=1.-step(.5,vInfo.z);
+        vec2 uvp=vPage/uPage+.5; vec4 big=texture2D(uPaper,vPage*.21+.3), fib=texture2D(uPaper,vPage*.62); float ao=clamp(vInfo.x,0.,1.), top=1.-step(.5,vInfo.z);
         vec3 sheet=vec3(.935,.880,.775)*(.90+.12*big.g+.06*fib.r+.05*(tooth.a-.5)); sheet=mix(sheet,vec3(.80,.66,.47),smoothstep(.66,.95,fib.r*big.g*1.9)*.16);
         vec4 ink=texture2D(uInk,uvp); vec3 say=texture2D(uText,uvp).rgb;
         float paint=smoothstep(.30,.62,vInfo.y*1.35+(big.g-.5)*.7+(tooth.a-.5)*.2-.12)*top;
@@ -51,7 +51,7 @@ export class Sheet {
         float grain=.74+.26*tooth.a+.1*fib.r, w1=smoothstep(0.,.06,uWrite.x*1.1-uvp.x*.72-(1.-uvp.y)*.34), w2=smoothstep(0.,.06,uWrite.y*1.1-uvp.x);
         float marks=max(min(1.,ink.r*1.32)*mix(1.,.8,paint), max(say.r*w1*(1.-uErase.x),say.g*w2*(1.-uErase.y))*.96)*min(1.,grain+.08); marks*=mix(.10,1.,top);
         sheet=mix(sheet,vec3(.052,.043,.036),clamp(marks,0.,1.));
-        sheet*=1.+.10*pow(vInfo.w,5.)*(1.-uSoft)*(1.-paint*.4); sheet*=mix(.80,1.,top);
+        sheet*=1.+.10*pow(clamp(vInfo.w,0.,1.),5.)*(1.-uSoft)*(1.-paint*.4); sheet*=mix(.80,1.,top);
         sheet*=mix(vec3(.40,.29,.21),vec3(1.),mix(.62,smoothstep(.0,.92,ao),top));
         diffuseColor.rgb=sheet;
         totalEmissiveRadiance+=vec3(1.,.62,.22)*uGlow*pow(1.-ao,1.6)*(.5+.7*big.g)*top;`,
@@ -82,7 +82,10 @@ export class Sheet {
     this.grid.clear(); for (let i = 0; i < t; i++) { const v = [0, 1, 2].map((e) => index[i * 3 + e]!), xs = v.map((q) => this.page[q * 2]!), ys = v.map((q) => this.page[q * 2 + 1]!); for (let a = Math.floor(Math.min(...xs) * 8); a <= Math.floor(Math.max(...xs) * 8); a++) for (let b = Math.floor(Math.min(...ys) * 8); b <= Math.floor(Math.max(...ys) * 8); b++) { const key = (a + 64) * 256 + b + 64, l = this.grid.get(key); l ? l.push(i) : this.grid.set(key, [i]) } }
     this.last = ''; this.fold(0)
   }
-  setMotion(m: MotionData) { this.motion = m; const F = m.pos.at(-1)!, c = [0, 0, 0]; let lo = 9, hi = -9; for (let i = 0; i < this.d.n; i++) { for (const d of [0, 2]) c[d]! += F[i * 3 + d]! / this.d.n; lo = Math.min(lo, F[i * 3 + 1]!); hi = Math.max(hi, F[i * 3 + 1]!) } const [x, z] = this.turn(c[0]!, c[2]!); this.centre.set(x, (lo + hi) / 2, z) }
+  setMotion(m: MotionData) {
+    // keep the lowest corner on the desk in every frame, so the ball rests instead of hovering
+    for (const f of m.pos) { let lo = 9; for (let i = 1; i < f.length; i += 3) lo = Math.min(lo, f[i]!); for (let i = 1; i < f.length; i += 3) f[i]! -= lo - THICK }
+    this.motion = m; const F = m.pos.at(-1)!, c = [0, 0, 0]; let lo = 9, hi = -9; for (let i = 0; i < this.d.n; i++) { for (const d of [0, 2]) c[d]! += F[i * 3 + d]! / this.d.n; lo = Math.min(lo, F[i * 3 + 1]!); hi = Math.max(hi, F[i * 3 + 1]!) } const [x, z] = this.turn(c[0]!, c[2]!); this.centre.set(x, (lo + hi) / 2, z) }
   get ready() { return !!this.motion }
 
   /** 0 = flat page, 1 = paper ball. */

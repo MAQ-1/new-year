@@ -4,7 +4,7 @@ import { NOISE } from './glsl.ts'
 /** Draws a full-frame shader into a texture once, so nothing has to be downloaded or evaluated per pixel later. */
 export function bake(renderer: THREE.WebGLRenderer, w: number, h: number, body: string, o: { repeat?: boolean; srgb?: boolean } = {}): THREE.Texture {
   const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter })
-  if (o.repeat) rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping
+  if (o.repeat) rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping; else rt.texture.wrapS = rt.texture.wrapT = THREE.MirroredRepeatWrapping
   rt.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
   const m = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: `varying vec2 v; ${NOISE} ${body}` })
   const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), s = new THREE.Scene(); s.add(q); q.frustumCulled = false

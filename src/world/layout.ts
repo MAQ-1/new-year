@@ -78,7 +78,7 @@ export function imagine(path: Path, t: Traits): World {
   const roll = mix(0.02, 0.045, t.meadow), wet = mix(0.12, -0.12, clamp(t.lakes * 0.6 + t.river * 0.6)) + (t.minimal ? 0.05 : 0)
   const height = (d: V3) => {
     const r = roadGap(d), v = riverGap(d), hill = gap(d, SUMMIT), n = 0.62 * noise(d[0] * 1.7 + 3, d[1] * 1.7, d[2] * 1.7, S) + 0.3 * noise(d[0] * 3.7, d[1] * 3.7 + 5, d[2] * 3.7, S)
-    const shore = Math.max(1 - r / 0.34, 1 - hill / 0.6, 1 - v / 0.2, ...peaks.map((p) => 1 - gap(d, p.d) / (p.r * 1.9)), 0.25 + 0.75 * dot(d, FRONT) + n + wet)
+    const shore = Math.max(1 - r / 0.29, 1 - hill / 0.56, 1 - v / 0.2, ...peaks.map((p) => 1 - gap(d, p.d) / (p.r * 1.9)), 0.1 * dot(d, FRONT) + 1.25 * n + wet - 0.04)
     let h = mix(-0.085, 0.035, smooth(-0.06, 0.16, shore)) + roll * noise(d[0] * 3, d[1] * 3, d[2] * 3 + 9, S) * smooth(0.05, 0.3, shore)
     for (const p of peaks) { const q = 1 - gap(d, p.d) / (p.r * 1.5); if (q > 0) h += 0.42 * p.h * q * q * (1 + 0.35 * noise(d[0] * 11, d[1] * 11, d[2] * 11, S)) * smooth(0.02, 0.12, r) }
     h += 0.17 * smooth(0.52, 0.02, hill)
@@ -123,7 +123,7 @@ export function imagine(path: Path, t: Traits): World {
   for (let i = 0, n = 0; i < flowers * 6 && n < flowers; i++) { const d = around(pick(beds), 0.17 * Math.sqrt(R()), R() * 6.283); if (height(d) > 0.016 && free(d, 0.012, 0.03)) { add('flower', d, mix(0.05, 0.085, R()), { when: 0.9 }, 0.018); n++ } }
 
   // round the back, for anyone who turns the planet
-  const camp = seek(300, 0.08, any, (d) => dot(d, FRONT) < -0.1); if (camp) add('tent', camp, 0.15, {}, 0.09)
+  const camp = seek(300, 0.08, any, (d) => dot(d, FRONT) < -0.1 && dot(d, SUMMIT) > -0.5); if (camp) add('tent', camp, 0.15, {}, 0.09)
   for (let i = 0; i < 300; i++) { const d = any(); if (dot(d, FRONT) < 0.15 && height(d) < -0.05 && height(around(d, 0.14, 0)) < -0.04 && height(around(d, 0.14, 3)) < -0.04) { add('whale', d, 0.17, { when: 0.8 }); break } }
 
   const clouds = 5 + Math.floor(R() * 2)

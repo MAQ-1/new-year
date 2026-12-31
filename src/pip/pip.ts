@@ -36,6 +36,8 @@ const limb = (len: number, w0: number, w1: number, seed: number) => { const s = 
 
 const TAIL = 7
 /** A paper puppet: layered card, a rig of two-bone limbs, a drawn face and a scarf that never quite keeps up. */
+/** A reflector card for the star: Pip never goes grey when the light is behind. */
+const LIT = 'outgoingLight=mix(outgoingLight,max(outgoingLight,diffuseColor.rgb*vec3(.93,.90,.85)),.72);'
 export class Pip {
   group = new THREE.Group()
   /** flips like a turned card when changing direction */
@@ -49,7 +51,7 @@ export class Pip {
   hit: THREE.Mesh
 
   constructor() {
-    const mat = paper({ grain: 7, key: 'pip' }), thick = paper({ grain: 7, key: 'pip', double: true }), mesh = (g: THREE.BufferGeometry, p: THREE.Object3D, z = 0, m = mat) => { const o = new THREE.Mesh(g, m); o.position.z = z; o.castShadow = true; o.receiveShadow = true; p.add(o); return o }
+    const mat = paper({ grain: 7, key: 'pip', late: LIT }), thick = paper({ grain: 7, key: 'pip', double: true, late: LIT }), mesh = (g: THREE.BufferGeometry, p: THREE.Object3D, z = 0, m = mat) => { const o = new THREE.Mesh(g, m); o.position.z = z; o.castShadow = true; o.receiveShadow = true; p.add(o); return o }
     this.group.add(this.body); this.body.add(this.torso)
     // legs: thigh, shin with a little folded boot
     for (const side of [1, -1]) {
