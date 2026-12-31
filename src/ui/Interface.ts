@@ -39,7 +39,9 @@ export class Letter {
   private root: HTMLElement
   private watch: IntersectionObserver
   private star: HTMLButtonElement
+  private place = 0
   private due = 0
+  private hint = document.createElement('p')
   open = false
   constructor(onshare: (b: HTMLButtonElement) => void, onstar: (x: number, y: number) => void) {
     const a = document.createElement('article')
@@ -58,22 +60,25 @@ export class Letter {
     const foot = document.createElement('footer')
     const share = document.createElement('button')
     share.type = 'button'
-    share.innerHTML = ICONS.share
-    share.ariaLabel = share.title = 'Share this with someone'
+    share.innerHTML = `${ICONS.share}<span>Share</span>`
     share.onclick = () => onshare(share)
     this.star = document.createElement('button')
     this.star.type = 'button'
     this.star.className = 'star'
-    this.star.textContent = '*'
-    this.star.ariaLabel = this.star.title = 'One last thing'
+    this.star.innerHTML = '<i aria-hidden="true">*</i><span>One last thing</span>'
     this.star.onclick = () => {
-      const b = this.star.getBoundingClientRect()
+      const b = this.star.firstElementChild!.getBoundingClientRect()
       onstar(b.left + b.width / 2, b.top + b.height / 2)
     }
     foot.append(share, this.star)
     inner.append(foot)
     a.append(inner)
-    $('ui').append(a)
+    // The first screen looks complete on its own, so it says that there is more.
+    this.hint.id = 'more'
+    this.hint.ariaHidden = 'true'
+    this.hint.textContent = 'scroll \u2193'
+    a.addEventListener('scroll', () => { if (a.scrollTop > 24) this.hint.classList.remove('on') }, { passive: true })
+    $('ui').append(a, this.hint)
     this.root = a
     // Paragraphs appear as they are reached, a breath apart, and never leave again.
     const parts = [...inner.children] as HTMLElement[]
@@ -87,55 +92,69 @@ export class Letter {
         this.due = Math.max(this.due + 620, now)
         setTimeout(() => e.target.classList.add('on'), this.due - now)
       }
-    }, { root: a, rootMargin: '0px 0px -7% 0px' })
+    }, { root: a, rootMargin: '0px 0px -20% 0px' })
   }
-  show() {
+  /** again returns to a letter that has already been read: the same place, nothing written twice. */
+  show(again = false) {
     if (this.open) return
     this.open = true
     this.root.hidden = false
-    this.root.scrollTop = 0
+    this.root.scrollTop = again ? this.place : 0
     this.due = performance.now() + 700
+    // On the way back, the star goes out before the words return.
+    this.root.classList.toggle('again', again)
     void this.root.offsetWidth
     this.root.classList.add('on')
-    this.root.querySelectorAll('p, h2, footer').forEach((e) => { e.classList.remove('on'); this.watch.observe(e) })
+    this.root.querySelectorAll('p, h2, footer').forEach((e) => {
+      if (!again) e.classList.remove('on')
+      if (!e.classList.contains('on')) this.watch.observe(e)
+    })
+    if (!again) this.hint.classList.add('on')
     this.root.focus({ preventScroll: true })
   }
   hide() {
     if (!this.open) return
     this.open = false
+    this.place = this.root.scrollTop
     this.root.classList.remove('on')
+    this.hint.classList.remove('on')
     this.watch.disconnect()
     setTimeout(() => { if (!this.open) this.root.hidden = true }, 1500)
   }
 }
 
-/** Sound and a way straight to the greeting, both out of the way until something has begun. */
+/** On the left, the way to the letter: ahead to it, or back. On the right, sound. */
 export class Corner {
-  private root = $('corner')
   private skip = document.createElement('button')
+  private back = document.createElement('button')
   private sound = document.createElement('button')
-  constructor(onskip: () => void, onsound: () => boolean, on: boolean) {
-    this.skip.type = this.sound.type = 'button'
+  constructor(onskip: () => void, onback: () => void, onsound?: () => boolean, on = false) {
+    this.skip.type = this.back.type = this.sound.type = 'button'
     this.skip.textContent = 'skip to the wish'
     this.skip.onclick = onskip
+    this.back.textContent = 'back to the letter'
+    this.back.onclick = onback
     this.label(on)
-    this.sound.onclick = () => this.label(onsound())
-    this.root.append(this.skip, this.sound)
+    if (onsound) this.sound.onclick = () => this.label(onsound())
+    const left = document.createElement('div')
+    left.append(this.skip, this.back)
+    $('corner').replaceChildren(left, this.sound)
   }
   private label(on: boolean) {
     this.sound.textContent = on ? 'sound on' : 'sound off'
     this.sound.setAttribute('aria-pressed', String(on))
   }
-  set(visible: boolean, skippable: boolean) {
-    this.root.classList.toggle('on', visible)
-    this.skip.style.visibility = skippable ? 'visible' : 'hidden'
+  set(skip: boolean, back: boolean, sound: boolean) {
+    this.skip.classList.toggle('on', skip)
+    this.back.classList.toggle('on', back)
+    this.sound.classList.toggle('on', sound)
   }
 }
 
 export const share = async (button: HTMLButtonElement) => {
   const url = location.origin + location.pathname
   if (navigator.share) {
-    try { await navigator.share({ title: document.title, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return }
+    try { await navigator.share({ title: 'A New Year wish for you', url }); return } catch (e) { if ((e as Error).name === 'AbortError') return }
   }
   let ok = true
   try { await navigator.clipboard.writeText(url) } catch { ok = false }
@@ -143,6 +162,6 @@ export const share = async (button: HTMLButtonElement) => {
   note.className = 'note'
   note.setAttribute('role', 'status')
   note.textContent = ok ? 'link copied' : url
-  button.after(note)
+  button.parentElement!.append(note)
   setTimeout(() => note.remove(), ok ? 2200 : 9000)
 }

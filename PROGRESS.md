@@ -16,9 +16,16 @@ All phases are built. The previous project was backed up, with matching checksum
 | Tests, documentation, Vercel configuration | Done |
 | Real phones, other browsers, deployment | Not started |
 
+## Cinematic redesign (branch `cinematic-redesign`)
+
+| Step | State |
+|---|---|
+| 1. Quick fixes: tap, skip, clear letter, scroll hint, labels, wish screen, link title | Done |
+| 2. Remove the discomfort | Not started |
+| 3. The window | Waits for approval of 1 and 2 |
+
 ## Known limits
 
 - The cinematic parts total about 92 seconds, just over the 75-90 asked for. Each shot's `rate` in `Application.ts` changes its speed.
 - Two frames of about 146 ms: when the mirror first opens and when the letter appears.
-- Skipping in the first few seconds waits behind black until Earth is ready, up to about 7 seconds on the test laptop.
 - The heart in the greeting is an emoji, so each device draws its own.

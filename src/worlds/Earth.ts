@@ -107,13 +107,18 @@ void shade(vec3 ro, vec3 rd){
   o=vec4(col*uDim,fam);
 }
 `
+/** Leaves the column where the letter is written empty, whole characters at a time. */
+const COLUMN = /* glsl */ `
+uniform float uColumn;
+float aside(vec4 c){ return 1.-uColumn*(1.-smoothstep(375.,440.,abs(c.x/c.w)*.5*uRes.x/uPx)); }
+`
 const STARS = /* glsl */ `
 in vec3 position; in vec3 aSeed; uniform float uFew,uRise;
 void main(){
   vec4 c=projectionMatrix*viewMatrix*vec4(cameraAt()+position*80.,1.);
   float tw=.55+.45*sin(uTime*(.3+aSeed.x*1.4)+aSeed.y*50.);
   float keep=step(aSeed.x,uFew);
-  put(c,5.+aSeed.z*aSeed.z*8.,glyph(aSeed.x*9.,aSeed.z>.9?1:0),mix(SILVER,mix(IVORY,GOLD,step(.8,aSeed.y)*.8),aSeed.z),keep*tw*(.35+.65*aSeed.z)*seen(c,1e6),0.);
+  put(c,5.+aSeed.z*aSeed.z*8.,glyph(aSeed.x*9.,aSeed.z>.9?1:0),mix(SILVER,mix(IVORY,GOLD,step(.8,aSeed.y)*.8),aSeed.z),keep*tw*(.35+.65*aSeed.z)*seen(c,1e6)*aside(c),0.);
 }
 `
 const DUST = /* glsl */ `
@@ -123,7 +128,8 @@ void main(){
   float y=fract(position.y+uTime*(.008+.016*aSeed.x));
   float x=position.x*2.-1.+sin(uTime*.16*(.5+aSeed.y)+aSeed.z*30.)*.07;
   float a=sin(y*3.1416)*(.25+.75*aSeed.y)*(.6+.4*sin(uTime*.9+aSeed.z*40.));
-  put(vec4(x,y*2.2-1.1,0.,1.),5.+aSeed.x*aSeed.x*8.,glyph(aSeed.z*11.,aSeed.x>.8?1:0),mix(GOLD,AMBER,aSeed.y*.7),a*uGold*.62,uTime*.3*(aSeed.x-.5));
+  vec4 c=vec4(x,y*2.2-1.1,0.,1.);
+  put(c,5.+aSeed.x*aSeed.x*8.,glyph(aSeed.z*11.,aSeed.x>.8?1:0),mix(GOLD,AMBER,aSeed.y*.7),a*uGold*.62*aside(c),uTime*.3*(aSeed.x-.5));
 }
 `
 const PIN = /* glsl */ `
@@ -154,6 +160,7 @@ export class Earth extends BaseWorld {
   private spot: Place | null = null
   private from = { lat: 0, lon: 0 }
   private veil = 0
+  private column = { value: 0 }
 
   constructor(engine: ASCIIEngine, map: THREE.IUniform<THREE.Texture | null>, startLon: number) {
     super(0.0004, 120)
@@ -175,10 +182,10 @@ export class Earth extends BaseWorld {
       seed.set([r(), r(), r()], i * 3)
       pos.set([r(), r(), r()], i * 3)
     }
-    this.stars = { uFew: { value: 1 }, uAlpha: { value: 1 }, uEyeAt: { value: c.position } }
-    this.glyphs.add(spriteCloud(N, [['position', dir, 3], ['aSeed', seed, 3]], spriteMaterial(engine.shared, STARS.replace('void main', 'uniform vec3 uEyeAt; vec3 cameraAt(){ return uEyeAt; }\nvoid main'), this.stars)))
-    this.dust = { uGold: { value: 0 }, uAspect: { value: 1 } }
-    this.glyphs.add(spriteCloud(170, [['position', pos, 3], ['aSeed', seed, 3]], spriteMaterial(engine.shared, DUST, this.dust)))
+    this.stars = { uColumn: this.column, uFew: { value: 1 }, uAlpha: { value: 1 }, uEyeAt: { value: c.position } }
+    this.glyphs.add(spriteCloud(N, [['position', dir, 3], ['aSeed', seed, 3]], spriteMaterial(engine.shared, COLUMN + STARS.replace('void main', 'uniform vec3 uEyeAt; vec3 cameraAt(){ return uEyeAt; }\nvoid main'), this.stars)))
+    this.dust = { uColumn: this.column, uGold: { value: 0 }, uAspect: { value: 1 } }
+    this.glyphs.add(spriteCloud(170, [['position', pos, 3], ['aSeed', seed, 3]], spriteMaterial(engine.shared, COLUMN + DUST, this.dust)))
     this.pin = { uSpot: this.u.uSpot, uPin: { value: 0 } }
     const ring = new Float32Array(23 * 3)
     for (let i = 0; i < 23; i++) ring.set([i, i / 22, r()], i * 3)
@@ -211,7 +218,7 @@ export class Earth extends BaseWorld {
     return out.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon))
   }
   private plain() {
-    this.u.uNight.value = this.u.uVeil.value = this.u.uMoon.value = this.u.uWarm.value = this.dust.uGold.value = this.pin.uPin.value = 0
+    this.u.uNight.value = this.u.uVeil.value = this.u.uMoon.value = this.u.uWarm.value = this.dust.uGold.value = this.pin.uPin.value = this.column.value = 0
     this.u.uDim.value = this.stars.uFew.value = this.stars.uAlpha.value = 1
   }
   /** Turning slowly, waiting. */
@@ -271,14 +278,22 @@ export class Earth extends BaseWorld {
     m.set(lerp(0.75, -1.0, p) * Math.min(1, this.aspect * 1.1), lerp(0.75, 0.42, p), -lerp(1.6, 2.6, p)).applyQuaternion(c.quaternion).add(c.position)
     this.stars.uAlpha.value = smooth(t, 0.4, 0.8)
   }
-  /** The small Earth that keeps the last words company. show fades it in, seconds keeps it turning. */
-  keep(dt: number, show: number, gold = 1, glow = 1) {
+  private get far() { return this.tall ? 6.4 : 4.7 }
+  /** How far down the lens shifts so that only the top of the planet shows, below the last line of the letter. */
+  private get low() {
+    this.lens(this.fov)
+    const radius = this.camera.projectionMatrix.elements[5] / Math.sqrt(this.far ** 2 - 1)
+    return -0.84 - radius
+  }
+  /** The small Earth that keeps the last words company. show fades it in, clear keeps every particle out of the letter's column. */
+  keep(dt: number, show: number, clear: number, gold = 1, glow = 1) {
     this.plain()
     this.lon += dt * 0.05
     this.sunCam.set(-0.55, 0.72, 0.42).normalize()
     this.veil = damp(this.veil, 0, 3, dt)
     // It rises over the bottom edge like something near and small.
-    this.frame(0.3, this.lon, this.tall ? 6.4 : 4.7, this.tall ? -0.86 : -1.0)
+    this.frame(0.3, this.lon, this.far, this.low)
+    this.column.value = clear
     this.u.uDim.value = 0.62 * show * glow
     this.u.uWarm.value = 0.55
     this.stars.uFew.value = 0.34
@@ -287,9 +302,9 @@ export class Earth extends BaseWorld {
   }
   /** Falling away for the last time. t runs 0 to 1. */
   leave(t: number, dt: number) {
-    this.keep(dt, 1, 1 - smooth(t, 0, 0.4))
-    const far = (this.tall ? 6.4 : 4.7) * Math.pow(16, clamp(t) ** 1.7)
-    const s = (this.tall ? -0.86 : -1.0) * (1 - smoother(t, 0, 0.7))
+    this.keep(dt, 1, 0, 1 - smooth(t, 0, 0.4))
+    const far = this.far * Math.pow(16, clamp(t) ** 1.7)
+    const s = this.low * (1 - smoother(t, 0, 0.7))
     this.frame(0.3, this.lon, far, s)
     this.u.uDim.value = lerp(0.62, 0.95, smooth(t, 0, 0.4))
     this.stars.uFew.value = 0.34 + 0.66 * t
