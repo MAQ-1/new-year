@@ -30,3 +30,14 @@ CPU slowdown does not slow the graphics chip, so these are not phone results.
 - The phone's own share sheet (the code path exists; tests cover the download)
 - Sound by ear: only levels and silence before the first tap were measured
 - A deployed copy. Nothing has been pushed or deployed
+
+## Two little worlds (branch `two-little-worlds`)
+
+Built: sending, the sealed envelope, links, the welcome, the meeting, the letter, the joint postcard, the API and `Code.gs`. "Invite someone" is gone.
+
+| Meeting, production build, same laptop | Result |
+| --- | --- |
+| 1440x900, two runs | 50 to 106 fps; slowest frame 35 ms |
+| 390x844, CPU slowed 4x | 35 to 53 fps; slowest frame 139 ms |
+
+Not tested: a real Google Sheet or Apps Script deployment, a Vercel deployment, real phones, Safari, Firefox, WhatsApp itself.

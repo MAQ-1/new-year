@@ -14,10 +14,14 @@ export type Pose = {
   eyes: number; brow: number; browTilt: number; mouth: Mouth; blush: number
   /** scarf pull: -1 trails far behind, 0 hangs */
   wind: number; prop: Prop; propOpen: number; pack: number
+  /** stretches the arms a little, for holding someone */
+  reach: number
 }
 export type Mouth = 'smile' | 'grin' | 'oh' | 'wobble' | 'flat'
-export type Prop = 'none' | 'map' | 'flag' | 'letter'
-export const rest = (): Pose => ({ up: 0, squash: 0, lean: 0, hipX: 0, footA: { x: 0.07, y: 0 }, footB: { x: -0.07, y: 0 }, toeA: 0, toeB: 0, armA: [0.12, 0.2], armB: [-0.1, 0.18], head: 0, lookX: 0.35, lookY: 0, eyes: 1, brow: 0, browTilt: 0, mouth: 'smile', blush: 0.6, wind: 0.15, prop: 'none', propOpen: 1, pack: 0 })
+export type Prop = 'none' | 'map' | 'flag' | 'letter' | 'plane'
+/** Scarf colours: band, knot, long tail, short tail. When two Pips meet, this tells them apart. */
+const SCARF = { terracotta: ['#CB5C45', '#B94C38', '#CE6148', '#B94C38'], ocean: ['#5A94B0', '#447C99', '#629DBA', '#447C99'] } as const
+export const rest = (): Pose => ({ up: 0, squash: 0, lean: 0, hipX: 0, footA: { x: 0.07, y: 0 }, footB: { x: -0.07, y: 0 }, toeA: 0, toeB: 0, armA: [0.12, 0.2], armB: [-0.1, 0.18], head: 0, lookX: 0.35, lookY: 0, eyes: 1, brow: 0, browTilt: 0, mouth: 'smile', blush: 0.6, wind: 0.15, prop: 'none', propOpen: 1, pack: 0, reach: 0 })
 
 const THIGH = 0.125, HIP = 0.235, ARM = 0.118, INK = '#3b342e', CREAM = '#F7EEDC', CREAM2 = '#EADDC4'
 const blob = (rx: number, ry: number, wob = 0.02, seed = 1, n = 40, f: (a: number) => number = () => 1) => new THREE.Shape(Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2, k = f(a) * (1 + wob * (Math.sin(a * 3 + seed) + 0.6 * Math.sin(a * 5 + seed * 2.7))); return new THREE.Vector2(Math.cos(a) * rx * k, Math.sin(a) * ry * k) }))
@@ -50,8 +54,8 @@ export class Pip {
   facing = 1; private turned = 1; private blink = 2; private lastX = 0; private lastY = 0; private drag = 0; private clock = 0
   hit: THREE.Mesh
 
-  constructor() {
-    const mat = paper({ grain: 7, key: 'pip', late: LIT }), thick = paper({ grain: 7, key: 'pip', double: true, late: LIT }), mesh = (g: THREE.BufferGeometry, p: THREE.Object3D, z = 0, m = mat) => { const o = new THREE.Mesh(g, m); o.position.z = z; o.castShadow = true; o.receiveShadow = true; p.add(o); return o }
+  constructor(scarf: keyof typeof SCARF = 'terracotta') {
+    const tone = SCARF[scarf], mat = paper({ grain: 7, key: 'pip', late: LIT }), thick = paper({ grain: 7, key: 'pip', double: true, late: LIT }), mesh = (g: THREE.BufferGeometry, p: THREE.Object3D, z = 0, m = mat) => { const o = new THREE.Mesh(g, m); o.position.z = z; o.castShadow = true; o.receiveShadow = true; p.add(o); return o }
     this.group.add(this.body); this.body.add(this.torso)
     // legs: thigh, shin with a little folded boot
     for (const side of [1, -1]) {
@@ -86,8 +90,8 @@ export class Pip {
     this.headG.position.set(0.008, 0.49, 0.03); this.torso.add(this.headG)
     // scarf: a wrapped band and two loose tails
     const band = new THREE.Shape([[-0.115, 0.012], [-0.1, 0.05], [0, 0.034], [0.108, 0.052], [0.122, 0.012], [0.09, -0.03], [0, -0.046], [-0.09, -0.028]].map((p) => new THREE.Vector2(p[0], p[1])))
-    mesh(cut(band, '#CB5C45', 0.13, 12), this.torso).position.set(0, 0.302, 0.012); mesh(cut(blob(0.034, 0.03, 0.05, 3, 12), '#B94C38', 0.04, 13), this.torso).position.set(-0.078, 0.296, 0.082)
-    for (const [len, w, z, c] of [[0.36, 0.07, 0.092, '#CE6148'], [0.27, 0.062, 0.078, '#B94C38']] as const) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TAIL * 2 * 3), 3)); const col = new Float32Array(TAIL * 2 * 3), k = new THREE.Color(); for (let i = 0; i < TAIL; i++) { k.set(i === TAIL - 2 ? '#F2DCC0' : c); for (const j of [0, 1]) col.set([k.r, k.g, k.b], (i * 2 + j) * 3) } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); const idx: number[] = []; for (let i = 0; i < TAIL - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setIndex(idx); const o = mesh(g, this.torso, 0, thick); o.position.set(-0.085, 0.3, z); o.frustumCulled = false; this.tails.push({ g, a: Array(TAIL).fill(-Math.PI / 2), v: Array(TAIL).fill(0), len, w, phase: len * 20 }) }
+    mesh(cut(band, tone[0], 0.13, 12), this.torso).position.set(0, 0.302, 0.012); mesh(cut(blob(0.034, 0.03, 0.05, 3, 12), tone[1], 0.04, 13), this.torso).position.set(-0.078, 0.296, 0.082)
+    for (const [len, w, z, c] of [[0.36, 0.07, 0.092, tone[2]], [0.27, 0.062, 0.078, tone[3]]] as const) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TAIL * 2 * 3), 3)); const col = new Float32Array(TAIL * 2 * 3), k = new THREE.Color(); for (let i = 0; i < TAIL; i++) { k.set(i === TAIL - 2 ? '#F2DCC0' : c); for (const j of [0, 1]) col.set([k.r, k.g, k.b], (i * 2 + j) * 3) } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); const idx: number[] = []; for (let i = 0; i < TAIL - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setIndex(idx); const o = mesh(g, this.torso, 0, thick); o.position.set(-0.085, 0.3, z); o.frustumCulled = false; this.tails.push({ g, a: Array(TAIL).fill(-Math.PI / 2), v: Array(TAIL).fill(0), len, w, phase: len * 20 }) }
     this.hit = new THREE.Mesh(new THREE.SphereGeometry(0.62, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); this.hit.position.y = 0.5; this.group.add(this.hit)
     this.makeProps()
   }
@@ -95,6 +99,7 @@ export class Pip {
     const map = new THREE.Group(), m = paper({ grain: 5, double: true, key: 'pip' }), page = (x0: number, x1: number, z0: number, z1: number) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([x0, -0.085, z0, x1, -0.085, z1, x1, 0.085, z1, x0, -0.085, z0, x1, 0.085, z1, x0, 0.085, z0], 3)); g.computeVertexNormals(); return tint(g, '#EBD9AE') }
     const sheet = new THREE.Mesh(merge([page(-0.13, -0.045, 0.02, 0), page(-0.045, 0.045, 0, 0.02), page(0.045, 0.13, 0.02, 0), stroke([[-0.1, -0.04], [-0.05, 0.03], [0.0, -0.03], [0.04, 0.035], [0.08, 0.0]], 0.008, 0.024, '#CA5545'), stroke([[0.07, 0.015], [0.1, -0.015]], 0.009, 0.026, '#48674E'), stroke([[0.07, -0.015], [0.1, 0.015]], 0.009, 0.026, '#48674E')]), m); sheet.castShadow = true; map.add(sheet); this.props.map = map
     const letter = new THREE.Group(), env = new THREE.Mesh(merge([tint(card(new THREE.Shape([[-0.12, -0.075], [0.12, -0.075], [0.12, 0.075], [-0.12, 0.075]].map((p) => new THREE.Vector2(p[0], p[1]))), 0.014, 0.003), '#FFF9EC'), stroke([[-0.115, 0.07], [-0.055, 0.028], [0, -0.01], [0.055, 0.028], [0.115, 0.07]], 0.006, 0.009, '#C8B28C'), tint(new THREE.CircleGeometry(0.02, 14).translate(0, -0.008, 0.013), '#CA5545')]), m); env.castShadow = true; letter.add(env); this.props.letter = letter
+    const wing = (s: number) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0.15, 0, 0, -0.12, 0.02, 0, -0.12, 0.05, s * 0.1, 0.15, 0, 0, -0.12, -0.05, 0, -0.12, 0.02, 0], 3)); g.computeVertexNormals(); return tint(g, s > 0 ? '#FFF9EC' : '#EADDC4') }, plane = new THREE.Mesh(merge([wing(1), wing(-1), stroke([[-0.118, -0.05], [0, -0.026], [0.148, 0]], 0.006, 0.002, '#C8B28C')]), m); plane.castShadow = true; plane.rotation.z = 0.25; this.props.plane = new THREE.Group().add(plane)
     this.props.flag = new THREE.Group()
     for (const o of Object.values(this.props)) { o.visible = false; this.hand.add(o) }
   }
@@ -110,7 +115,7 @@ export class Pip {
     this.body.position.y = p.up
     this.torso.position.set(p.hipX, hipY - 0.03, 0); this.torso.rotation.z = -p.lean; this.torso.scale.set(sx, sy, 1)
     this.leg(0, { x: p.footA.x, y: p.footA.y - 0 }, p.toeA, p.hipX, hipY); this.leg(1, p.footB, p.toeB, p.hipX, hipY)
-    ;[p.armA, p.armB].forEach((a, i) => { const s = i ? -1 : 1, r = Math.abs(a[0]) / 2, out = Math.sin(Math.min(r, 1.57)) ** 2; this.arms[i]![0].rotation.z = a[0]; this.arms[i]![1].rotation.z = a[1]; this.arms[i]![0].position.set(s * 0.03 + Math.sign(a[0]) * 0.085 * out, 0.262 + 0.02 * out, mix(i ? -0.05 : 0.078, -0.012, clamp((r - 0.6) * 4))) })
+    ;[p.armA, p.armB].forEach((a, i) => { const s = i ? -1 : 1, r = Math.abs(a[0]) / 2, out = Math.sin(Math.min(r, 1.57)) ** 2; this.arms[i]![0].scale.y = 1 + p.reach; this.arms[i]![0].rotation.z = a[0]; this.arms[i]![1].rotation.z = a[1]; this.arms[i]![0].position.set(s * 0.03 + Math.sign(a[0]) * 0.085 * out, 0.262 + 0.02 * out, mix(i ? -0.05 : 0.078, -0.012, clamp((r - 0.6) * 4))) })
     this.headG.rotation.z = p.head + p.lean * 0.45; this.headG.scale.set(1 / sx, 1 / sy * (1 + s * 0.06), 1)
     this.face.position.x = p.lookX * 0.075; this.face.position.y = 0.004 + p.lookY * 0.055; this.face.scale.x = 1 - Math.abs(p.lookX) * 0.1
     this.blink -= dt; if (this.blink < -0.13) this.blink = 1.4 + 2.8 * Math.abs(Math.sin(this.clock * 7.3)); const lid = this.blink < 0 ? Math.abs(this.blink + 0.065) / 0.065 : 1

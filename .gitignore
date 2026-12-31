@@ -4,4 +4,8 @@ shots
 *.log
 .env
 .env.*
+.env.local
+.env.*.local
+!.env.example
+service-account*.json
 .vercel

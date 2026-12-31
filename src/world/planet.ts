@@ -150,6 +150,11 @@ export class Planet {
 
   celebrate(big = true) { const t = U.uTime.value; this.party = t; this.works.forEach((w, i) => { w.at = t + 0.25 + i * 0.75 }); if (big && this.birdsAt < 0) this.birdsAt = t; for (const c of this.crowds) if (c.kind === 'flower' || c.kind === 'heartflower') { for (let i = 0; i < c.items.length; i++) c.life.setZ(i, t + 0.5 * c.items[i]!.seed); c.life.needsUpdate = true } }
 
+  /** Moves the three rockets, so they never open in front of someone. Each: x, y, z, size. */
+  aim(spots: [number, number, number, number][]) { this.works.forEach((w, i) => { const s = spots[i]!; w.g.position.set(s[0], s[1], s[2]); w.g.userData.size = s[3] }) }
+  /** Holds the celebration at its best moment for a photograph; returns a way back. */
+  pose() { const at = this.works.map((w) => w.at), party = this.party, t = U.uTime.value; this.party = t - 3.2; this.works.forEach((w) => { w.at = t - 1.8 }); return () => { this.party = party; this.works.forEach((w, i) => { w.at = at[i]! }) } }
+
   /** What was touched, if anything; tells the caller so it can make the right little sound. */
   poke(ray: THREE.Raycaster): Kind | 'sea' | null {
     let best: { c: Crowd; i: number; d: number } | null = null

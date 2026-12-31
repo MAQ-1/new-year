@@ -53,14 +53,14 @@ export class Desk {
 
   constructor(stage: Stage) {
     const S = stage.studio as unknown as Record<string, THREE.IUniform>, wood = woodTexture(stage.renderer, stage.tier === 2 ? 2048 : 1536)
-    const m = paper({ vertexColors: false, smooth: true, key: 'desk', studio: S, uniforms: { uWood: { value: wood }, uBlob: { value: new THREE.Vector3() } }, fragmentPars: `uniform sampler2D uWood; uniform vec3 uBlob; `, fragment: /* glsl */ `
+    const m = paper({ vertexColors: false, smooth: true, key: 'desk', studio: S, uniforms: { uWood: { value: wood }, uBlob: { value: new THREE.Vector3() }, uBlob2: { value: new THREE.Vector3() } }, fragmentPars: `uniform sampler2D uWood; uniform vec3 uBlob,uBlob2; `, fragment: /* glsl */ `
       vec4 w=texture2D(uWood,vWorld.xz/14.+.5); float fine=texture2D(uPaper,vWorld.xz*vec2(.35,2.6)).a; diffuseColor.rgb=pow(w.rgb,vec3(2.2))*(.90+.20*fine);` })
     const prev = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { prev(s, r); this.u = s.uniforms as typeof this.u; s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', /* glsl */ `
       if(uStudio>.001){ float lit=1.;
         #if NUM_DIR_LIGHT_SHADOWS > 0
           lit=getShadow(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,1.,directionalLightShadows[0].shadowBias,directionalLightShadows[0].shadowRadius*1.8,vDirectionalShadowCoord[0]);
         #endif
-        float away=length(vWorld.xz-uBlob.xy), pool=exp(-away*away*1.15)*uBlob.z;
+        float away=length(vWorld.xz-uBlob.xy); if(uBlob2.z>.001) away=min(away,length(vWorld.xz-uBlob2.xy)); float pool=exp(-away*away*1.15)*uBlob.z;
         vec3 wall=studio(gl_FragCoord.xy/uRes)*mix(vec3(.80,.715,.62),vec3(1.),1.-(1.-lit)*.62*(1.-smoothstep(2.6,6.,away)))*mix(vec3(1.),vec3(.70,.60,.50),pool*.62);
         gl_FragColor.rgb=mix(gl_FragColor.rgb,wall,uStudio); }`) }
     this.top = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), m); this.top.receiveShadow = true; this.group.add(this.top)
@@ -69,9 +69,11 @@ export class Desk {
     const mug = mugParts(); add('mug', mug.china, { gloss: 0.5, double: true }); add('mug', mug.coffee, { gloss: 0.7 })
     add('leaf', leafGeometry(), { double: true, smooth: false }); add('clip', clipGeometry(), { gloss: 1.4 }); add('eraser', eraserParts(), { smooth: true })
   }
-  private u: { uBlob?: { value: THREE.Vector3 } } = {}
+  private u: { uBlob?: { value: THREE.Vector3 }; uBlob2?: { value: THREE.Vector3 } } = {}
   /** Contact shadow under the floating planet. */
-  pool(x: number, z: number, k: number) { this.u.uBlob?.value.set(x, z, k) }
+  pool(x: number, z: number, k: number) { this.u.uBlob?.value.set(x, z, k); this.u.uBlob2?.value.set(0, 0, 0) }
+  /** And under a second one. */
+  pool2(x: number, z: number, k: number) { this.u.uBlob2?.value.set(x, z, k) }
 
   /** Dresses the edges of whatever frame we have: hw and hd are the visible half width and depth of the desk. */
   arrange(hw: number, hd: number, pw: number, ph: number) {

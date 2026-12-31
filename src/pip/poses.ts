@@ -1,5 +1,5 @@
 import { type V2, arc, clamp, mix, smooth, spring } from '../core/math.ts'
-import { type Pose, rest } from './pip.ts'
+import { type Pose, type Prop, blend, rest } from './pip.ts'
 
 /** Feet and arms for walking. `at(d)` gives the ground, in Pip-heights, d ahead of the body; `phase` counts full strides. */
 export function stride(phase: number, reach: number, at: (d: number) => V2, energy = 1): Pose {
@@ -41,4 +41,17 @@ export const wave = (t: number): Pose => { const p = breathe(t); p.armA = [2.3, 
 export const giggle = (t: number): Pose => { const p = breathe(t), s = Math.sin(t * 22); p.squash = -0.12 + 0.07 * s; p.eyes = 0.2; p.mouth = 'grin'; p.blush = 1; p.lean = 0.07 * s; p.armA = [0.55, 1.9]; p.armB = [0.35, 1.9]; p.up = 0.03 * Math.abs(s); p.lookX = 0.1; return p }
 export const spinPose = (t: number): Pose => { const p = cheer(t); p.armA = [1.6, 0]; p.armB = [-1.6, 0]; return p }
 /** Winds up and tosses the envelope towards the camera; it leaves the hand at 0.62 s. */
-export const toss = (t: number): Pose => { const p = rest(), lift = smooth(0, 0.3, t), back = smooth(0.26, 0.5, t) * (1 - smooth(0.54, 0.64, t)), go = smooth(0.54, 0.66, t); p.prop = t < 0.62 ? 'letter' : 'none'; p.propOpen = spring(t / 0.25); p.armA = [mix(mix(0.3, 1.2, lift), mix(-1.1, 1.9, go), Math.max(back, go)), mix(0.4, 0.15, go)]; p.lean = -0.25 * back + 0.35 * go * (1 - smooth(0.8, 1.2, t)); p.squash = -0.2 * back + 0.2 * arc((t - 0.55) / 0.3); p.mouth = 'grin'; p.brow = 0.6; p.lookX = 0.1; p.lookY = 0.15; return p }
+export const toss = (t: number, prop: Prop = 'letter'): Pose => { const p = rest(), lift = smooth(0, 0.3, t), back = smooth(0.26, 0.5, t) * (1 - smooth(0.54, 0.64, t)), go = smooth(0.54, 0.66, t); p.prop = t < 0.62 ? prop : 'none'; p.propOpen = spring(t / 0.25); p.armA = [mix(mix(0.3, 1.2, lift), mix(-1.1, 1.9, go), Math.max(back, go)), mix(0.4, 0.15, go)]; p.lean = -0.25 * back + 0.35 * go * (1 - smooth(0.8, 1.2, t)); p.squash = -0.2 * back + 0.2 * arc((t - 0.55) / 0.3); p.mouth = 'grin'; p.brow = 0.6; p.lookX = 0.1; p.lookY = 0.15; return p }
+/** Feels about in the backpack, finds something, and tosses it. It leaves the hand at `FETCHED` seconds. */
+export const FETCHED = 1.04
+export function fetchAndToss(t: number, prop: Prop = 'letter'): Pose { const p = rest(), reach = smooth(0, 0.28, t); p.armA = [mix(0.1, -0.95, reach), mix(0.2, -0.9, reach)]; p.armB = [-0.3 * reach - 0.1, 0]; p.lean = -0.16 * reach; p.lookX = mix(0.35, -0.7, reach); p.lookY = -0.3 * reach; p.pack = 0.035 * arc((t - 0.18) / 0.26); p.mouth = 'flat'; p.brow = 0.4 * reach; return blend(p, toss(Math.max(0, t - 0.42), prop), smooth(0.4, 0.56, t)) }
+/** Holds an envelope out for someone, a little proudly. */
+export const offer = (t: number): Pose => { const p = breathe(t); p.prop = 'letter'; p.propOpen = 1; p.armA = [1.32 + 0.05 * Math.sin(t * 2.1), 0.42]; p.armB = [-0.5, -0.9]; p.lookX = 0.15 + 0.12 * Math.sin(t * 0.7); p.mouth = 'smile'; p.brow = 0.5; p.blush = 0.95; p.head = 0.05 * Math.sin(t * 1.1); return p }
+/** "Is that... someone?" */
+export const notice = (t: number): Pose => { const p = breathe(t), j = arc(t / 0.34); p.up = 0.1 * j; p.squash = 0.2 * j - 0.16 * arc((t - 0.3) / 0.18); p.eyes = 1.3; p.brow = 1.1; p.lookX = 0.95; p.lookY = 0.12; p.mouth = t > 0.42 ? 'grin' : 'oh'; p.armA = [0.3 + 0.5 * j, 0.5]; p.armB = [-0.3 - 0.5 * j, -0.4]; return p }
+/** Waving to someone beside, not to the camera. */
+export const greet = (t: number): Pose => { const p = wave(t); p.lookX = 0.9; p.lookY = 0.1; p.lean = 0.05; p.up = 0.05 * Math.abs(Math.sin(t * 7)) * (1 - smooth(0.4, 0.9, t)); return p }
+/** A hug between friends: arms round, eyes shut, a small sway. `over` puts this Pip's arms above the other's. */
+export const hug = (t: number, over: boolean): Pose => { const p = rest(), sway = Math.sin(t * 2.6), squeeze = arc((t - 0.25) / 0.7); p.lean = 0.13 + 0.03 * squeeze; p.head = over ? -0.13 - 0.02 * sway : -0.05 + 0.02 * sway; p.reach = 0.5; p.armA = over ? [1.62 + 0.05 * squeeze, -0.42 - 0.1 * squeeze] : [1.2, -0.1]; p.armB = over ? [1.25, -0.1] : [1.45, 0.05]; p.squash = 0.03 * sway - 0.05 * squeeze; p.eyes = 0.1; p.mouth = 'smile'; p.blush = 1; p.brow = 0.55; p.lookX = 0.45; p.lookY = -0.05; p.footA = { x: 0.045, y: 0 }; p.footB = { x: -0.085, y: over ? 0 : 0.012 }; p.toeB = over ? 0 : -0.25; p.wind = 0.1; return p }
+/** Side by side, hand in hand, looking out at whoever is watching. */
+export const beside = (t: number, hello: number): Pose => { const p = breathe(t); p.reach = 0.2; p.armA = [0.98 + 0.04 * Math.sin(t * 1.3), 0.2]; p.armB = [mix(-0.12, -2.25, hello), mix(0.15, -0.35 - 0.5 * Math.sin(t * 10), hello)]; p.mouth = 'grin'; p.blush = 1; p.lookX = 0.12 + 0.2 * Math.sin(t * 0.6); p.brow = 0.4; return p }

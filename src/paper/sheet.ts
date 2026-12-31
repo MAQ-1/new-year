@@ -126,6 +126,9 @@ export class Sheet {
     }
     this.finish()
   }
+  /** Straight to the finished planet, for a world that was folded on someone else's desk. */
+  bloom() { this.last = 'bloom'; this.pos.set(this.target); this.ao.fill(1); this.paint.fill(1); this.finish() }
+  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.customDepthMaterial?.dispose(); this.u.uPos.value.dispose(); this.u.uNrm.value.dispose() }
   private finish() {
     const { n, t, index } = this.d, P = this.pos, N = this.nrm; N.fill(0)
     for (let i = 0; i < t; i++) { const a = index[i * 3]! * 3, b = index[i * 3 + 2]! * 3, c = index[i * 3 + 1]! * 3, ux = P[b]! - P[a]!, uy = P[b + 1]! - P[a + 1]!, uz = P[b + 2]! - P[a + 2]!, vx = P[c]! - P[a]!, vy = P[c + 1]! - P[a + 1]!, vz = P[c + 2]! - P[a + 2]!, x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; for (const k of [a, b, c]) { N[k]! += x; N[k + 1]! += y; N[k + 2]! += z } }

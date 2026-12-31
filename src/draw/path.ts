@@ -1,4 +1,5 @@
 import { type V2, clamp, hash, RAD } from '../core/math.ts'
+import { type Saved, GRID, VERSION, checkWorld } from '../../shared/rules.js'
 
 /** Page space: the sheet is 4 x 3 units lying down or 3 x 4 standing up, origin in the middle, y up. */
 export type Stroke = V2[]
@@ -61,6 +62,20 @@ export function unpack(b: Uint8Array): Drawing | null {
 }
 export const toCode = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 export function fromCode(s: string): Uint8Array | null { try { return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)) } catch { return null } }
+
+/** What is kept of a world that is sent to someone: its seed and its strokes on a 12-bit grid. The same numbers as in the link code, so nothing is lost. */
+export function toSaved(b: Uint8Array): Saved {
+  const drawingData: number[][] = []; let o = 2
+  for (let k = 0; k < (b[1]! & 127); k++) { const m = b[o++]!, s: number[] = []; for (let i = 0; i < m; i++, o += 3) s.push((b[o]! << 4) | (b[o + 1]! >> 4), ((b[o + 1]! & 15) << 8) | b[o + 2]!); drawingData.push(s) }
+  return { planetSeed: String(hash(b)), drawingData, planetConfig: { portrait: !!(b[1]! & 128) }, worldVersion: VERSION }
+}
+/** Back to the very bytes the world was first grown from. */
+export function fromSaved(v: unknown): { bytes: Uint8Array; seed: number } | null {
+  const s = checkWorld(v); if (!s) return null
+  const out = [1, (s.planetConfig.portrait ? 128 : 0) | s.drawingData.length]
+  for (const l of s.drawingData) { out.push(l.length / 2); for (let i = 0; i < l.length; i += 2) { const a = Math.min(l[i]!, GRID), b = Math.min(l[i + 1]!, GRID); out.push(a >> 4, ((a & 15) << 4) | (b >> 8), b & 255) } }
+  return { bytes: Uint8Array.from(out), seed: +s.planetSeed }
+}
 
 const FINE = 0.03, MOST = 1800
 export function trace(d: Drawing): Path {

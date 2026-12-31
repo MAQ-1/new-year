@@ -38,6 +38,8 @@ export class Film {
   /** Set by the app once the film is over: replaces Pip's pose. */
   act: ((t: number) => Pose) | null = null
   private size: [number, number]
+  /** Set when this world goes to meet another: from then on someone else moves the globe, Pip, light and camera. */
+  still = false
 
   constructor(stage: Stage, sheet: Sheet, desk: Desk, pip: Pip, sound: Sound, path: Path, traits: Traits, cue: Cue, world = imagine(path, traits)) {
     this.stage = stage; this.sheet = sheet; this.desk = desk; this.pip = pip; this.sound = sound; this.cue = cue; this.world = world; this.journey = new Journey(path, traits); this.size = pageSize(path.portrait)
@@ -74,6 +76,7 @@ export class Film {
   private settled = false; private hopFrom = new THREE.Vector3(); private q1 = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private m = new THREE.Matrix4(); private v = new THREE.Vector3(); private n = new THREE.Vector3(); private fwd = new THREE.Vector3(); private up = new THREE.Vector3(); private right = new THREE.Vector3()
 
   update(dt: number) {
+    if (this.still) return
     if (!this.done) { this.t = Math.min(this.dur, this.t + dt); this.tl.time(this.t, false); if (this.t >= this.dur) this.done = true }
     const s = this.s, st = this.stage, sh = this.sheet, u = sh.u, c = sh.centre, T = this.t
     if (!this.started) { this.started = true; this.cue.caption(null) }
