@@ -61,7 +61,7 @@ export async function serve(s: Script, port = 0) {
     if (path.startsWith('/echo/')) { if (req.method !== 'GET') { res.statusCode = 405; return res.end() } res.setHeader('Content-Type', 'application/json'); return res.end(kept.get(path) ?? '{}') }
     const parts: Buffer[] = []; for await (const c of req) parts.push(c as Buffer); const body = Buffer.concat(parts).toString()
     // the browser tests steer this pretend Google through /control
-    if (path === '/control') { const c = JSON.parse(body || '{}'); if ('down' in c) s.state.down = c.down; if ('wait' in c) s.state.now += c.wait * 1000; if (c.status) s.messages().put(c.status[0], 6, c.status[1]); return res.end(JSON.stringify(s.sheets.has('Messages') ? s.messages().rows.map((r) => r.map((x) => x.v)) : [])) }
+    if (path === '/control') { const c = JSON.parse(body || '{}'); if ('down' in c) s.state.down = c.down; if ('wait' in c) s.state.now += c.wait * 1000; if (c.status) s.messages().put(c.status[0], 6, c.status[1]); return res.end(JSON.stringify(c.notes ? (s.sheets.get('Messages to me')?.rows ?? []).map((r) => r.map((x) => x.v)) : s.sheets.has('Messages') ? s.messages().rows.map((r) => r.map((x) => x.v)) : [])) }
     s.state.calls++; if (s.state.down) { res.statusCode = 200; res.setHeader('Content-Type', 'text/html'); return res.end('<html>Sorry, unable to open the file at this time.</html>') }
     if (s.state.stall) await new Promise((r) => setTimeout(r, s.state.stall))
     const at = `/echo/${randomUUID()}`; kept.set(at, JSON.stringify(s.raw(body))); res.statusCode = 302; res.setHeader('Location', at); res.end()

@@ -1,4 +1,4 @@
-import { type Field, type Saved, type Words, ID, LIMITS, checkLetter, count } from '../../shared/rules.js'
+import { type Field, type Left, type Saved, type Words, ID, LIMITS, checkLetter, count } from '../../shared/rules.js'
 import { $, copy } from '../ui/interface.ts'
 
 export type Arrived = Words & Saved
@@ -13,12 +13,15 @@ async function talk(path: string, init: RequestInit, ms: number): Promise<Record
 }
 /** Fulfils only once the sheet has confirmed the row. */
 export async function post(words: Words, world: Saved, requestId: string): Promise<string> { const b = await talk('/api/worlds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...words, ...world, requestId }) }, 40_000); if (typeof b.shareUrl !== 'string' || !/^https?:\/\//.test(b.shareUrl)) throw new MailError('unavailable'); return b.shareUrl }
+/** A message for the owner. Fulfils only once the sheet has confirmed the row. */
+export async function postNote(note: Left, requestId: string): Promise<void> { await talk('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...note, requestId }) }, 40_000) }
 export async function fetchWorld(id: string): Promise<Arrived> { if (!ID.test(id)) throw new MailError('not_found'); return (await talk(`/api/worlds/${id}`, {}, 32_000)).world as Arrived }
 
 const TROUBLE: Record<string, string> = {
   offline: 'It couldn’t leave: there seems to be no connection. Your words are still here. Please try again.', rate: 'That’s a lot of letters at once. Your words are still here. Please try again in ten minutes.',
   not_configured: 'Sending isn’t available right now. Your words are still here, and so is your world.', invalid: 'Something in this letter couldn’t be sent. Please check it and try again.',
 }
+export const trouble = (code: string) => TROUBLE[code] ?? 'The post didn’t go through. Your words are still here. Please try again.'
 const FIELDS: Record<Field, { empty: string; long: string }> = {
   senderName: { empty: 'Who is it from?', long: `Up to ${LIMITS.name} characters, please.` }, receiverName: { empty: 'Who is it for?', long: `Up to ${LIMITS.name} characters, please.` }, message: { empty: 'Write them a few words.', long: `Up to ${LIMITS.message} characters, please.` },
 }
@@ -46,7 +49,7 @@ export class Mail {
   formBox() { return this.rect('post') }
   letterBox() { return this.rect('theirs') }
 
-  write(v: boolean, code?: string) { this.set('post', v); if (!v) return; const s = this.form.querySelector('.sorry')!; s.textContent = code ? TROUBLE[code] ?? 'The post didn’t go through. Your words are still here. Please try again.' : ''; if (code) s.scrollIntoView({ block: 'center' }); else if (matchMedia('(pointer: fine)').matches) (['senderName', 'receiverName', 'message'] as Field[]).map((f) => this.box(f)).find((b) => !b.value)?.focus({ preventScroll: true }) }
+  write(v: boolean, code?: string) { this.set('post', v); if (!v) return; const s = this.form.querySelector('.sorry')!; s.textContent = code ? trouble(code) : ''; if (code) s.scrollIntoView({ block: 'center' }); else if (matchMedia('(pointer: fine)').matches) (['senderName', 'receiverName', 'message'] as Field[]).map((f) => this.box(f)).find((b) => !b.value)?.focus({ preventScroll: true }) }
   sealing(t: string) { const e = $('sealing'); if (t) e.textContent = t; e.classList.toggle('on', !!t) }
   sent(url: string | null) {
     this.set('sent', !!url); if (!url) return; this.url = url; $<HTMLInputElement>('link').value = url

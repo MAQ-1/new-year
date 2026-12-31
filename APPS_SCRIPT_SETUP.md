@@ -1,6 +1,6 @@
 # Connecting your Google Sheet
 
-About ten minutes, once. Until it is done the site works as before; only **Send someone my world** answers "Sending isn't available right now".
+About ten minutes, once. Until it is done the site works as before; only **Leave a little piece of you** and **Send someone my world** answer "Sending isn't available right now".
 
 You will end up with three values:
 
@@ -22,7 +22,7 @@ Keep the secret out of chats, screenshots and Git. None of the three may start w
 
 1. Choose **setup** in the function list at the top and press **Run**.
 2. Google asks for permission, because the script edits this spreadsheet. Pick your account. For a script you wrote yourself it may say "Google hasn't verified this app": choose **Advanced**, then **Go to (project name)**, then **Allow**.
-3. The spreadsheet now has a **Messages** sheet with its headings.
+3. The spreadsheet now has two sheets with their headings: **Messages to me** for what visitors leave for you, and **Messages** for worlds sent to other people.
 
 ## 3. Copy the secret
 
@@ -46,7 +46,7 @@ npm install
 npm run dev
 ```
 
-Draw, choose **Send someone my world**, and send yourself a letter. Check that a row appears in the sheet, then open the link. `npx vercel dev` works too; it asks to link the folder to a Vercel project the first time.
+Draw, choose **Leave a little piece of you**, and check that a row appears in **Messages to me**. Then choose **Share > Send someone my world**, send yourself a letter, check **Messages**, and open the link. `npx vercel dev` works too; it asks to link the folder to a Vercel project the first time.
 
 ## 6. Add the values to Vercel
 
@@ -58,11 +58,12 @@ If you also use preview deployments, leave `APP_BASE_URL` out of the Preview env
 
 - **Switch a link off:** change **Status** from `Active` to `Disabled`. Change it back to switch it on. It takes effect the next time the link is opened.
 - **Delete a letter:** delete its row.
-- Do not rename the **Messages** sheet or change its headings.
+- Do not rename the two sheets or change their headings.
 - Everyone you share the spreadsheet with can read every message.
 
-## After editing the script
+## After editing the script, or when `Code.gs` has changed
 
+Replace the script in **Extensions > Apps Script** with the new `Code.gs` first.
 Saving is not enough. Use **Deploy > Manage deployments > pencil > Version: New version > Deploy**. That keeps the same address. **New deployment** would create a different one.
 
 To change the secret, change it in Script Properties and in Vercel, then redeploy the site.
@@ -75,8 +76,9 @@ Vercel's function log names the kind of failure, never the contents of a letter.
 | --- | --- |
 | "Sending isn't available right now" | A variable is missing, or the address is not a `https://script.google.com/.../exec` one. Redeploy after adding variables |
 | Log: `script answered unauthorized` | The two secrets differ |
+| Log: `the script does not accept messages yet` | The deployed `Code.gs` is older than the site. See **After editing the script** |
 | Log: `script answered not_configured` | The script has no `GOOGLE_SCRIPT_SECRET` property. Run `setup` |
-| Log: `script answered sheet_layout` | The headings in **Messages** were changed. Restore them, or rename that sheet and run `setup` again |
+| Log: `script answered sheet_layout` | The headings in one of the two sheets were changed. Restore them, or rename that sheet and run `setup` again |
 | Log: `no JSON, status ...` | Google returned a sign-in or error page. Check access is **Anyone** and the address ends in `/exec` |
 | "That's a lot of letters at once" | The limits: 10 letters per visitor in ten minutes, 300 from everyone in an hour. Change `RATE` in `Code.gs` |
 

@@ -20,7 +20,7 @@ type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<void>
 /** Runs the functions in api/ during `npm run dev` and `npm run preview`, the way Vercel runs them online. */
 const api: Connect.NextHandleFunction = (req, res, next) => {
   const path = req.url?.split('?')[0] ?? ''; if (!/^\/api\//.test(path)) return next()
-  const file = path === '/api/worlds' ? './api/worlds/index.js' : /^\/api\/worlds\/[^/]+$/.test(path) ? './api/worlds/[id].js' : ''; if (!file) { res.statusCode = 404; res.end(); return }
+  const file = path === '/api/notes' ? './api/notes.js' : path === '/api/worlds' ? './api/worlds/index.js' : /^\/api\/worlds\/[^/]+$/.test(path) ? './api/worlds/[id].js' : ''; if (!file) { res.statusCode = 404; res.end(); return }
   import(new URL(file, import.meta.url).href).then((m: { default: Handler }) => m.default(req, res)).catch(next)
 }
 const site: Plugin = {

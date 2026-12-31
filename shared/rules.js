@@ -24,6 +24,14 @@ export function checkLetter(b) {
   return Object.keys(fields).length ? { ok: false, fields } : { ok: true, letter }
 }
 
+/** A few words left for the site's owner. Only the message is required. */
+export function checkNote(b) {
+  const name = cleanName(b?.senderName), note = { senderName: seen(name) ? name : '', message: cleanMessage(b?.message) }, fields = {}
+  if (count(note.senderName) > LIMITS.name) fields.senderName = 'long'
+  if (!seen(note.message)) fields.message = 'empty'; else if (count(note.message) > LIMITS.message) fields.message = 'long'
+  return Object.keys(fields).length ? { ok: false, fields } : { ok: true, note }
+}
+
 /** The world itself: a seed, and strokes as flat lists x, y, x, y ... on the grid. */
 export function checkWorld(b) {
   if (!b || b.worldVersion !== VERSION || typeof b.planetSeed !== 'string' || !/^\d{1,10}$/.test(b.planetSeed) || +b.planetSeed > 0xffffffff) return null

@@ -1,6 +1,6 @@
 # API
 
-Two small Vercel functions stand between the website and the spreadsheet. There is no way to list letters. Every answer is JSON with `Cache-Control: private, no-store`.
+Three small Vercel functions stand between the website and the spreadsheet. There is no way to list letters. Every answer is JSON with `Cache-Control: private, no-store`.
 
 ## POST /api/worlds
 
@@ -27,6 +27,12 @@ Two small Vercel functions stand between the website and the spreadsheet. There 
 { "success": true, "id": "22 letters and digits", "shareUrl": "https://example.com/w/..." }
 ```
 
+## POST /api/notes
+
+A message for the owner: `{ "senderName": "Asha", "message": "Happy New Year!", "requestId": "..." }`. Only `message` is required, with the same limits as above.
+
+`201`: `{ "success": true }` once the sheet has confirmed the row. No ID and no link are made, and there is no way to read a message back.
+
 ## GET /api/worlds/:id
 
 `200`: `{ "success": true, "world": { id, senderName, receiverName, message, planetSeed, drawingData, planetConfig, worldVersion } }`
@@ -45,4 +51,4 @@ Missing, disabled and malformed IDs all answer the same `404`, so nothing reveal
 | 405 | `method` | Wrong method |
 | 413 | `too_large` | Body over 32,000 bytes |
 | 429 | `rate` | Too many letters; try again in ten minutes |
-| 503 | `not_configured`, `unavailable` | Variables missing, or Google did not answer |
+| 503 | `not_configured`, `unavailable` | Variables missing, the deployed script is older than the site, or Google did not answer |

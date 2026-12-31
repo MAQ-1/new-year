@@ -1,5 +1,5 @@
 // Where sent worlds are kept. Today that is a Google Sheet behind an Apps Script web app; to move to a database,
-// replace this file and keep `save` and `find`.
+// replace this file and keep `save`, `find` and `leave`.
 export class StoreError extends Error {
   /** @param {string} code one of: not_configured, unavailable, rate, not_found, invalid */
   constructor(code) { super(code); this.code = code }
@@ -34,4 +34,11 @@ async function ask(action, data) {
 
 /** @returns {Promise<{ id: string, shareUrl: string }>} */
 export const save = async (world, { requestId, client, baseUrl }) => { const { id, shareUrl } = await ask('create', { world, requestId, client, baseUrl }); return { id, shareUrl } }
+/** A message for the owner: a row in a worksheet of its own, with no ID and no link. */
+export async function leave(note, { requestId, client }) {
+  try { await ask('note', { note, requestId, client }) } catch (e) {
+    // the function has already applied the same checks, so this refusal means the deployed script is older than the site
+    if (e?.code !== 'invalid') throw e; console.error('[notes] the script does not accept messages yet: deploy the new version of Code.gs'); throw new StoreError('not_configured')
+  }
+}
 export const find = async (id) => (await ask('get', { id })).world

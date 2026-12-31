@@ -21,12 +21,13 @@ import { Letter } from './ui/letter.ts'
 import { MESSAGE } from './ui/message.ts'
 import { postcard } from './ui/postcard.ts'
 import { ourCard } from './ui/ourcard.ts'
-import { type Arrived, Mail, MailError, fetchWorld, guestId, post } from './together/mail.ts'
+import { type Arrived, Mail, MailError, fetchWorld, guestId, post, postNote } from './together/mail.ts'
+import { Note } from './together/note.ts'
 import { Globe, ground } from './together/globe.ts'
 import { Meeting, M } from './together/meeting.ts'
-import type { Words } from '../shared/rules.js'
+import type { Left, Words } from '../shared/rules.js'
 
-/** The last seven belong to sent worlds: writing one, having sent it, and being a guest in someone else's. */
+/** `post` and `sent` are for writing and having sent, either a few words for the owner or a whole world for someone else. The last five belong to being a guest in someone else's world. */
 type State = 'loading' | 'desk' | 'film' | 'world' | 'letter' | 'post' | 'sent' | 'hello' | 'meet' | 'together' | 'theirs' | 'gone'
 const DEV = import.meta.env.DEV || new URLSearchParams(location.search).has('dev')
 
@@ -42,8 +43,9 @@ class App {
 
   constructor(canvas: HTMLCanvasElement) {
     this.stage = new Stage(canvas); this.letter = new Letter(this.stage)
-    this.ui = new Interface({ go: () => this.go(), redo: () => this.redo(), again: () => void this.again(), sound: () => this.sound.toggle(), letter: () => this.openLetter(), closeLetter: () => this.closeLetter(), card: (f) => this.card(f), link: () => `${location.origin}${location.pathname}#w=${this.code}`, skip: () => this.skip(), tapDraw: () => { this.sound.wake(); this.tapped({ x: 0, y: -0.3 }) }, on: this.sound.on })
-    this.mail = new Mail({ submit: (w) => void this.submit(w), back: () => this.unwrite(), done: () => this.unsent(), create: () => void this.create(), close: () => this.closeTheirs(), again: () => this.openTheirs(), save: () => this.saveOurs(), original: () => this.openLetter(), toast: (t) => this.ui.toast(t) }); document.getElementById('send')!.addEventListener('click', () => this.compose())
+    this.ui = new Interface({ go: () => this.go(), redo: () => this.redo(), again: () => void this.again(), sound: () => this.sound.toggle(), letter: () => this.openLetter(), closeLetter: () => this.closeLetter(), card: (f) => this.card(f), link: () => `${location.origin}${location.pathname}#w=${this.code}`, compose: () => this.compose('mail'), skip: () => this.skip(), tapDraw: () => { this.sound.wake(); this.tapped({ x: 0, y: -0.3 }) }, on: this.sound.on })
+    this.mail = new Mail({ submit: (w) => void this.submit(w), back: () => this.unwrite(), done: () => this.unsent(), create: () => void this.create(), close: () => this.closeTheirs(), again: () => this.openTheirs(), save: () => this.saveOurs(), original: () => this.openLetter(), toast: (t) => this.ui.toast(t) }); document.getElementById('send')!.addEventListener('click', () => this.compose('note'))
+    this.note = new Note({ submit: (n) => void this.leave(n), back: () => this.unwrite(), done: () => this.unsent() })
     if (this.guest !== null) { document.documentElement.classList.add('guest'); this.visit = fetchWorld(this.guest); this.visit.catch(() => {}) }
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.ui.trouble() }); canvas.addEventListener('webglcontextrestored', () => location.reload())
   }
@@ -163,23 +165,25 @@ class App {
   private closeLetter() { if (this.state !== 'letter') return; this.ui.letter(false); this.sound.rustle(); this.letter.close(() => { if (this.meeting) { this.state = 'together'; this.ui.panel(false); this.letter.drift(this.meeting.middle(this.v), () => this.meeting!.slot()); return } this.state = 'world'; this.ui.panel(false); this.act('wave'); this.lastTouch = 0 }) }
   private async card(format: 'story' | 'square' | 'wide') { const f = this.film!, spin = f.spin.clone(); f.spin.identity(); const name = f.act; f.act = (t) => { const p = P.wave(0.14); void t; return p }; f.update(0); for (let i = 0; i < 40; i++) this.pip.apply(P.wave(0.14), 0.03); const b = await postcard(this.stage, format, () => this.fit()); f.spin.copy(spin); f.act = name; return b }
 
-  // ---- sending this world to someone
-  mail: Mail; private request = { id: '', of: '' }; private busy = false
+  // ---- a few words for the owner, or this world for someone else. Both travel in the same envelope
+  mail: Mail; note: Note; private kind: 'note' | 'mail' = 'note'; private request = { id: '', of: '' }; private busy = false
   private hand() { this.pip.group.updateMatrixWorld(); return this.v.set(0.42, 0.72, 0.15).applyMatrix4(this.pip.group.matrixWorld) }
-  private compose() { if (this.state !== 'world') return; this.state = 'post'; this.act('fetch'); this.zoomTo = 1; this.vel.x = this.vel.y = 0; this.ui.panel(true); setTimeout(() => { this.sound.whoosh(); this.letter.open(this.hand(), this.mail.formBox(), () => this.sound.rustle(), () => this.mail.write(true)) }, P.FETCHED * 1000) }
-  private unwrite() { if (this.state !== 'post' || this.busy) return; this.busy = true; this.mail.write(false); this.sound.rustle(); this.letter.close(() => { this.busy = false; this.rejoin() }) }
-  private rejoin() { this.state = 'world'; this.ui.panel(false); this.act('wave'); this.lastTouch = 0; document.getElementById('send')!.focus({ preventScroll: true }) }
+  private compose(kind: 'note' | 'mail') { if (this.state !== 'world') return; this.kind = kind; this.state = 'post'; this.act('fetch'); this.zoomTo = 1; this.vel.x = this.vel.y = 0; this.ui.panel(true); setTimeout(() => { this.sound.whoosh(); this.letter.open(this.hand(), this[kind].formBox(), () => this.sound.rustle(), () => this[kind].write(true)) }, P.FETCHED * 1000) }
+  private unwrite() { if (this.state !== 'post' || this.busy) return; this.busy = true; this[this.kind].write(false); this.sound.rustle(); this.letter.close(() => { this.busy = false; this.rejoin() }) }
+  private rejoin() { this.state = 'world'; this.ui.panel(false); this.act('wave'); this.lastTouch = 0; document.getElementById(this.kind === 'note' ? 'send' : 'share')!.focus({ preventScroll: true }) }
   /** The envelope is folded and sealed while the letter travels; it is only called sent once the sheet has answered. */
-  private async submit(w: Words) {
-    if (this.busy || this.state !== 'post') return; this.busy = true; this.sound.rustle(); this.mail.write(false)
+  private submit(w: Words) { const world = toSaved(this.bytes); return this.dispatch([w, world], (id) => post(w, world, id), (url) => this.mail.sent(url)) }
+  private leave(n: Left) { return this.dispatch(n, (id) => postNote(n, id), () => this.note.kept(true)) }
+  private async dispatch<T>(what: unknown, go: (requestId: string) => Promise<T>, sent: (answer: T) => void) {
+    if (this.busy || this.state !== 'post') return; const page = this[this.kind]; this.busy = true; this.sound.rustle(); page.write(false)
     // the same words keep the same number, so trying again after a lost answer never stores them twice
-    const world = toSaved(this.bytes), of = JSON.stringify([w, world]); if (this.request.of !== of) this.request = { of, id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('') }
+    const of = JSON.stringify(what); if (this.request.of !== of) this.request = { of, id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('') }
     const slow = setTimeout(() => this.mail.sealing('Sealing it with care…'), 1900), sealed = new Promise<void>((r) => this.letter.seal(r))
-    try { const [url] = await Promise.all([post(w, world, this.request.id), sealed.then(() => this.sound.step(1.6))]); this.request = { id: '', of: '' }; this.state = 'sent'; this.act('cheer'); this.sound.cheer(); this.film!.planet.celebrate(false); this.letter.settle(() => this.beside()); this.mail.sent(url) }
-    catch (e) { await sealed; this.letter.reopen(this.mail.formBox(), () => this.mail.write(true, e instanceof MailError ? e.code : 'unavailable')); await new Promise((r) => setTimeout(r, 1600)) }
+    try { const [answer] = await Promise.all([go(this.request.id), sealed.then(() => this.sound.step(1.6))]); this.request = { id: '', of: '' }; this.state = 'sent'; this.act('cheer'); this.sound.cheer(); this.film!.planet.celebrate(false); this.letter.settle(() => this.beside()); sent(answer) }
+    catch (e) { await sealed; this.letter.reopen(page.formBox(), () => page.write(true, e instanceof MailError ? e.code : 'unavailable')); await new Promise((r) => setTimeout(r, 1600)) }
     finally { clearTimeout(slow); this.mail.sealing(''); this.busy = false }
   }
-  private unsent() { if (this.state !== 'sent' || this.busy) return; this.busy = true; this.mail.sent(null); this.sound.whoosh(); this.letter.home(this.hand(), () => { this.busy = false; this.rejoin() }) }
+  private unsent() { if (this.state !== 'sent' || this.busy) return; this.busy = true; this.mail.sent(null); this.note.kept(false); this.sound.whoosh(); this.letter.home(this.hand(), () => { this.busy = false; this.rejoin() }) }
   private spot = new THREE.Vector3()
   /** On screen, just beside Pip, on the side without the flag. */
   private beside() { const st = this.stage, v = this.spot.copy(this.pip.group.position); v.x -= 0.4; v.y += 0.3; st.aim(); v.project(st.camera); const u = st.h / (2 * st.shot.dist * Math.tan(0.2443)); return { x: ((v.x + 1) / 2) * st.w, y: ((1 - v.y) / 2) * st.h, w: u * 0.38 } }
