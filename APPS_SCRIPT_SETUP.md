@@ -16,7 +16,7 @@ Keep the secret out of chats, screenshots and Git. None of the three may start w
 
 1. Create a new spreadsheet at <https://sheets.new>. Do not share it with anyone.
 2. Open **Extensions > Apps Script**.
-3. Delete everything in `Code.gs`, paste the whole of [`apps-script/Code.gs`](apps-script/Code.gs), and save.
+3. Delete everything in `Code.gs`, paste the whole of `apps-script/Code.gs`, and save. That file is kept on the owner's computer, not in this repository.
 
 ## 2. Run `setup` once
 

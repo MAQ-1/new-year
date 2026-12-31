@@ -8,6 +8,8 @@ shots
 .env.*.local
 !.env.example
 service-account*.json
+# The Google script lives in the spreadsheet; the copy here stays on this computer
+/apps-script/
 .vercel
 
 # Local working notes and one-off helpers. The site, its build and its tests do not use them

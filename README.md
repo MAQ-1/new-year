@@ -32,7 +32,7 @@ npm run preview      # serves dist/ with the same security headers as vercel.jso
 | `src/ui/` | Words, letter, save and share |
 | `src/together/` | Sent worlds: the form and letter, the second planet, the bridge and the meeting |
 | `api/`, `server/`, `shared/` | The two functions, the link to Google, and the rules both sides check |
-| `apps-script/Code.gs` | The part that runs in Google and keeps the sheet |
+| `apps-script/Code.gs` | The part that runs in Google and keeps the sheet. Not in this repository |
 | `public/data/crumple.bin` | The crumple, simulated ahead of time by `scripts/bake-crumple.mjs` |
 
 ## Tests
@@ -44,7 +44,7 @@ npm run test:browser                      # all browser tests, or name groups: d
 node tests/perf.mjs 390x844 4 wave 0      # plays the film with a slower CPU and measures frames
 ```
 
-Sent worlds are tested against a pretend Google that runs the real `Code.gs` with a stand-in for the spreadsheet:
+Sent worlds are tested against a pretend Google that runs the real `Code.gs` with a stand-in for the spreadsheet. They, and `tests/api.test.ts`, need the owner's local `apps-script/Code.gs`:
 
 ```
 node tests/google.mjs                     # prints the two variables to use
