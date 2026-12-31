@@ -9,3 +9,19 @@ shots
 !.env.example
 service-account*.json
 .vercel
+
+# Local working notes and one-off helpers. The site, its build and its tests do not use them
+/tests/crop.mjs
+/tests/film.mjs
+/tests/flow.mjs
+/tests/letter.mjs
+/tests/load.mjs
+/tests/look.mjs
+/tests/probe.mjs
+/tests/quiet.mjs
+/tests/sea.mjs
+/tests/sound.mjs
+/tests/startup.mjs
+/tests/tile.mjs
+/PROGRESS.md
+/RESEARCH.md

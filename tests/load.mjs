@@ -1,6 +1,0 @@
-// Where the first seconds go. node tests/load.mjs
-import { chromium } from 'playwright'
-const b = await chromium.launch({ channel: process.env.CHANNEL ?? 'msedge', args: ['--use-angle=d3d11'] }), p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
-await p.addInitScript(() => { const o = document.fonts.load.bind(document.fonts); window.F = []; document.fonts.load = (f) => { const t = performance.now(); return o(f).then((r) => { window.F.push([f, Math.round(t), Math.round(performance.now())]); return r }) } })
-await p.goto((process.env.URL_ ?? 'http://localhost:5211/') + '?dev'); await p.waitForFunction(() => document.body.classList.contains('here')); const here = await p.evaluate(() => Math.round(performance.now())); await p.waitForFunction(() => window.ready)
-console.log('desk at', here, 'ms; fonts [asked, got]', JSON.stringify(await p.evaluate(() => window.F))); console.log(await p.evaluate(() => performance.getEntriesByType('resource').map((r) => `${r.name.split('/').pop().slice(0, 24)} ${Math.round(r.startTime)}-${Math.round(r.responseEnd)}ms ${Math.round(r.transferSize / 1000)}KB`).join('\n') + '\nfirst paint ' + Math.round(performance.getEntriesByType('paint')[0]?.startTime ?? -1))); await b.close()
