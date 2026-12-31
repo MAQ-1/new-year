@@ -42,6 +42,13 @@ body { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit
 }
 #begin.on { opacity: 1; transition: opacity 2.2s 0.5s; }
 
+/* Just under the wishing star, which waits a little above the middle. */
+#hold {
+  position: absolute; left: 0; right: 0; top: calc(44% + 58px); text-align: center; font-size: 15px; letter-spacing: 0.02em;
+  color: var(--gold); opacity: 0; transition: opacity 0.6s;
+}
+#hold.on { opacity: 1; transition: opacity 1.4s; }
+
 #line {
   position: absolute; left: var(--l); right: var(--r); bottom: calc(var(--b) + 11vh); bottom: calc(var(--b) + 11dvh);
   display: grid; justify-items: center; align-items: end; text-align: center; pointer-events: none;
@@ -72,33 +79,41 @@ button:hover, button:focus-visible { color: var(--gold); }
 #ask button.soft:hover, #ask button.soft:focus-visible { color: var(--gold); }
 
 #corner {
-  position: absolute; left: calc(var(--l) - 12px); right: calc(var(--r) - 12px); top: calc(var(--t) - 10px); display: flex; justify-content: space-between; opacity: 0; transition: opacity 1.4s;
+  position: absolute; left: calc(var(--l) - 12px); right: calc(var(--r) - 12px); top: calc(var(--t) - 10px); display: flex; justify-content: space-between;
 }
-#corner.on { opacity: 1; }
-#corner button { font-size: 13px; color: var(--silver); padding: 10px 12px; }
+#corner div { display: grid; justify-items: start; }
+#corner div button { grid-area: 1 / 1; font-size: 15px; color: var(--ivory); }
+#corner button { font-size: 13px; color: var(--silver); padding: 10px 12px; opacity: 0; visibility: hidden; transition: color 0.3s, opacity 0.8s, visibility 0s 0.8s; }
+#corner button.on { opacity: 1; visibility: visible; transition: color 0.3s, opacity 1.4s; }
 #corner button:hover, #corner button:focus-visible { color: var(--gold); }
-#corner:focus-within { opacity: 1; }
-#corner:not(.on):not(:focus-within) button { pointer-events: none; }
-#corner button[hidden] { display: none; }
 
 #letter {
   position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; pointer-events: auto; touch-action: pan-y;
   user-select: text; -webkit-user-select: text; opacity: 0; transition: opacity 1.4s; scrollbar-width: none; outline: none;
-  -webkit-mask-image: linear-gradient(#0000 46px, #000 104px, #000 88%, #0000); mask-image: linear-gradient(#0000 46px, #000 104px, #000 88%, #0000);
+  /* The words end above the hint, and the hint above the Earth's horizon. */
+  -webkit-mask-image: linear-gradient(#0000 46px, #000 104px, #000 74%, #0000 82%); mask-image: linear-gradient(#0000 46px, #000 104px, #000 74%, #0000 82%);
 }
 #letter::-webkit-scrollbar { display: none; }
 #letter[hidden] { display: none; }
 #letter.on { opacity: 1; }
-#letter > div { width: min(35em, 100% - 48px); margin: 0 auto; padding: 24vh 0 26vh; padding: 24dvh 0 26dvh; font-size: clamp(16px, 0.35vw + 14.6px, 20px); }
+#letter.again.on { transition-delay: 0.4s; }
+#letter > div { width: min(35em, 100% - 48px); margin: 0 auto; padding: 24vh 0 32vh; padding: 24dvh 0 32dvh; font-size: clamp(16px, 0.35vw + 14.6px, 20px); }
 #letter p, #letter h2, #letter footer { opacity: 0; transform: translateY(10px); transition: opacity 1.7s ease, transform 2.2s cubic-bezier(0.2, 0.7, 0.2, 1); }
 #letter .on { opacity: 1; transform: none; }
 #letter p { font-weight: 400; line-height: 1.82; margin-bottom: 1.75em; white-space: pre-line; color: var(--ivory); text-shadow: 0 0 12px #000, 0 0 4px #000; }
 #letter .greeting { font-weight: 500; font-size: min(1.62em, (100vw - 48px) / 14.6); line-height: 1.35; color: var(--gold); margin: 1.9em 0 0.95em; text-shadow: 0 0 14px #000; }
-#letter footer { display: flex; align-items: center; gap: 10px; margin: 2.6em 0 0 -11px; color: var(--silver); }
-#letter footer button { color: var(--silver); display: grid; place-items: center; }
+#letter footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 2.6em 0 0 -8px; }
+#letter footer button { display: flex; align-items: center; gap: 9px; }
 #letter footer button:hover, #letter footer button:focus-visible { color: var(--gold); }
-#letter footer .star { color: var(--gold); font-size: 27px; line-height: 1; padding-top: 18px; animation: breathe 3.4s ease-in-out infinite; }
-#letter .note { font-size: 13px; color: var(--silver); overflow-wrap: anywhere; user-select: all; }
+#letter footer .star { color: var(--gold); }
+#letter footer .star i { font: 400 27px/14px var(--mono); height: 17px; animation: breathe 3.4s ease-in-out infinite; }
+#letter .note { flex-basis: 100%; padding-left: 8px; font-size: 13px; color: var(--silver); overflow-wrap: anywhere; user-select: all; }
+
+#more {
+  position: absolute; left: 0; right: 0; top: 83.5%; text-align: center; font-size: 13px; line-height: 1.5; letter-spacing: 0.04em; color: var(--silver);
+  opacity: 0; transition: opacity 0.5s;
+}
+#more.on { opacity: 1; transition: opacity 1.6s 2.6s; }
 
 #veil { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.7s; }
 #veil.on { opacity: 1; }
@@ -107,6 +122,7 @@ button:hover, button:focus-visible { color: var(--gold); }
 @media (max-height: 480px) {
   #line { bottom: calc(var(--b) + 16vh); }
   #begin { top: calc(50% + 34px); }
+  #hold { top: calc(44% + 40px); }
 }
 @media (prefers-reduced-motion: reduce) {
   #line p, #letter p, #letter h2, #letter footer { transform: none; transition: opacity 1s; }

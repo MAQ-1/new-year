@@ -20,6 +20,8 @@ import { QualityManager } from './QualityManager.ts'
 
 const $ = (id: string) => document.getElementById(id)!
 const HOLD_SECONDS = 2.6
+/** A press shorter than this, in milliseconds, is a tap: whatever it touched carries on by itself. */
+const TAP = 500
 /** The meridian that faces the visitor when Earth first appears. */
 const FACING = 0.4
 
@@ -75,6 +77,10 @@ export class Application {
   private place: Place = ANYWHERE
   private starFrom = new THREE.Vector2()
   private wished = 0
+  /** Tapped rather than held: the hold completes on its own. */
+  private tapped = false
+  /** How far the last small Earth has faded in behind the letter. */
+  private dawn = 0
   private fired = new Set<string>()
   private skipping = false
   private lost = 0
@@ -96,7 +102,7 @@ export class Application {
       this.starFrom.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2)
       this.go('star')
     })
-    this.corner = new Corner(() => void this.skip(), () => this.audio.toggle(), this.audio.on)
+    this.corner = new Corner(() => void this.skip(), () => this.go('wish'), () => this.audio.toggle(), this.audio.on)
     this.shots = this.script()
     this.wire()
   }
@@ -108,6 +114,13 @@ export class Application {
     const see = (a: World | null, b: World | null = null, mix = 0) => { f.a = a; f.b = b; f.mix = mix }
     const once = (key: string, act: () => void) => { if (!this.fired.has(key)) { this.fired.add(key); act() } }
     const none = new THREE.Vector2()
+    // The letter does not wait for the planet: whoever skips early reads first, and it fades in once it exists.
+    const company = (dt: number, clear: number, gold = 1, glow = 1) => {
+      if (!this.ready.has('earth')) return see(null)
+      this.dawn = clamp(this.dawn + dt / 2.5)
+      see(this.earth)
+      this.earth.keep(dt, smooth(this.dawn), clear, gold, glow)
+    }
 
     return {
       // One dot, one hand, and the first gravity.
@@ -118,17 +131,18 @@ export class Application {
           this.star.reset()
           this.portrait?.hide()
           this.fired.clear()
+          this.tapped = false
           $('dot').className = $('begin').className = 'on'
         },
         frame: (_t, dt) => {
           see(this.sing)
           const s = this.sing
-          s.held = this.input.held
+          s.held = this.input.held || this.tapped
           s.pointer.copy(this.input.at)
           // If the universe is still loading, the mass keeps growing but cannot complete.
           const full = s.update(dt, HOLD_SECONDS, P())
           if (!this.ready.has('cosmos')) s.charge = Math.min(s.charge, 0.94)
-          const begun = this.input.held || s.charge > 0.02 || this.skipping
+          const begun = s.held || s.charge > 0.02 || this.skipping
           $('dot').classList.toggle('on', !begun)
           $('begin').classList.toggle('on', !begun)
           this.audio.tension(s.charge)
@@ -262,7 +276,7 @@ export class Application {
         length: 17.2, rate: 1.24, next: 'wish', mood: { pad: 1, bright: 1, music: 1 },
         frame: (t, dt) => {
           this.solar.turn(t, P(), this.calm)
-          if (t > 15) { this.earth.keep(dt, smooth(t, 15, 17.2)); see(this.solar, this.earth, span(t, 15, 17.2)) } else see(this.solar)
+          if (t > 15) { this.dawn = 1; this.earth.keep(dt, smooth(t, 15, 17.2), 1); see(this.solar, this.earth, span(t, 15, 17.2)) } else see(this.solar)
           if (t > 5) once('turn', () => this.audio.rush(0.09))
           if (t > 8.2) once('new', () => [0, 2, 4, 6].forEach((n, i) => setTimeout(() => this.audio.chime(n, 0.08), i * 140)))
           for (let i = 0; i < 12; i++) if (t > 9.1 + i * 0.46) once(`fw${i}`, () => this.audio.firework(i % 2 ? 0.45 : -0.45))
@@ -270,17 +284,21 @@ export class Application {
       },
       wish: {
         length: Infinity, mood: { pad: 0.55, bright: 0.35, music: 0.42 },
-        enter: () => { this.lens.stop(); this.portrait?.hide(); this.letter.show() },
-        frame: (_t, dt) => { see(this.earth); this.earth.keep(dt, 1) },
+        enter: () => { this.lens.stop(); this.portrait?.hide(); this.letter.show(this.star.show > 0) },
+        frame: (_t, dt) => {
+          const s = this.star
+          // Coming back from the star: it goes out, and the sky clears before the words return.
+          if (s.show > 0) { s.show = Math.max(0, s.show - dt / 0.35); s.update() }
+          company(dt, s.show > 0 ? 1 - s.show : 1)
+        },
         leave: () => this.letter.hide(),
       },
       // One more star. It will wait.
       star: {
         length: Infinity, mood: { pad: 0.35, bright: 0.3, wind: 0.1 },
         cues: [[2.6, 1e9, 'Make a wish.\nNobody needs to know what it is.']],
-        enter: () => { this.wished = 0; this.star.reset() },
+        enter: () => { this.wished = 0; this.tapped = false; this.star.reset() },
         frame: (t, dt) => {
-          see(this.earth)
           const s = this.star, k = smoother(t, 0.2, 3.4)
           s.show = smooth(t, 0, 0.7)
           // It leaves the page, swings wide across the sky, and stops close by.
@@ -288,13 +306,16 @@ export class Application {
           const bx = w, by = 0.86, u = 1 - k
           s.at.set(u * u * a.x + 2 * u * k * bx, u * u * a.y + 2 * u * k * by + k * k * 0.12)
           s.speed = this.calm ? 0 : Math.sin(k * Math.PI) * 0.5
-          const held = this.input.held && t > 2.4
+          const held = (this.input.held || this.tapped) && t > 2.4
           this.wished = clamp(this.wished + (held ? dt / 2.6 : -dt / 1.6))
           s.power = damp(s.power, smooth(this.wished), 7, dt)
           s.update()
-          this.earth.keep(dt, 1, 1 + this.wished, 1 - 0.35 * this.wished)
+          company(dt, 1 - smooth(t, 0.4, 2.2), 1 + this.wished, 1 - 0.35 * this.wished)
           this.audio.wish(this.wished)
+          $('hold').classList.toggle('on', t > 2.6 && !held)
+          if (this.tapped && this.wished >= 1 && this.ready.has('earth')) this.go('launch')
         },
+        leave: () => { $('hold').className = ''; this.audio.wish(0) },
       },
       // Released: up, past the planet, past the Sun, past the galaxy, until there is only the star.
       launch: {
@@ -421,8 +442,7 @@ export class Application {
     this.audio.hush()
     $('veil').className = 'on'
     await new Promise((r) => setTimeout(r, 750))
-    while (!this.ready.has('earth')) await new Promise((r) => setTimeout(r, 120))
-    this.lens.stop()
+    this.dawn = 0
     this.go('wish')
     $('veil').className = ''
     this.skipping = false
@@ -435,10 +455,15 @@ export class Application {
       this.audio.wake()
       if (this.shot === 'mirror') this.portrait.press(this.input.px.x, this.input.px.y)
     }
-    this.input.onup = () => {
+    this.input.onup = (ms) => {
       this.audio.wake()
       if (this.shot === 'mirror') this.portrait.release()
-      if (this.shot === 'star' && this.wished > 0.3) this.go('launch')
+      if (this.shot === 'open' && ms < TAP) this.tapped = true
+      if (this.shot === 'star') {
+        if (this.wished > 0.3 && this.ready.has('earth')) this.go('launch')
+        // Let go early, or only tapped: the wish still counts, and gathers without the hand.
+        else if (ms < Infinity) this.tapped = true
+      }
     }
     addEventListener('click', () => this.audio.wake())
     $('file').addEventListener('change', (e) => {
@@ -572,7 +597,8 @@ export class Application {
     const c = s.cues?.find((c) => this.t >= c[0] && this.t < c[1])
     this.text.show(c?.[2] ?? '', c?.[3])
     this.text.update(e, dt, innerHeight)
-    this.corner.set(this.shot !== 'open' || this.sing.charge > 0.02, !['wish', 'star', 'launch', 'home'].includes(this.shot))
+    const open = this.shot === 'open'
+    this.corner.set((!open || this.t > 3) && !this.skipping && !['wish', 'star', 'launch', 'home'].includes(this.shot), this.shot === 'star' && this.t > 1, !open || this.sing.charge > 0.02)
     // Nothing moves on the opening screen until somebody touches it, so nothing needs drawing either.
     if (this.shot === 'open' && this.sing.idle && this.fired.has('still')) return
     if (this.shot === 'open' && this.sing.idle) this.fired.add('still')

@@ -4,7 +4,7 @@
 import { chromium } from 'playwright'
 import { mkdirSync, writeFileSync } from 'node:fs'
 mkdirSync('shots', { recursive: true })
-const DEV = 'http://localhost:5210/', PROD = 'http://localhost:5211/'
+const DEV = process.env.DEV_URL ?? 'http://localhost:5210/', PROD = process.env.PROD_URL ?? 'http://localhost:5211/'
 const gpu = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
 const fake = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
 const results = []
@@ -37,6 +37,33 @@ const S = {
     check('the dot comes back', await page.evaluate(() => document.getElementById('dot').classList.contains('on')))
     await page.keyboard.down('Space'); const byKey = await until(page, 'bang', 8000); await page.keyboard.up('Space')
     check('holding space begins the universe', byKey)
+    check('no errors', !errors.length, errors[0] ?? ''); await browser.close()
+  },
+  async tap() {
+    for (const [w, h] of [[390, 844], [1440, 900]]) {
+      const { browser, page, errors } = await open({ context: { viewport: { width: w, height: h }, hasTouch: true, isMobile: w < 700 } })
+      await page.evaluate(() => window.__dev.app.go('open')); await page.waitForTimeout(1500)
+      const skip = button(page, 'skip to the wish')
+      check(`${w}: skip waits at first`, !(await skip.isVisible()))
+      await page.waitForTimeout(3300)
+      const o = await page.evaluate(() => { const b = [...document.querySelectorAll('#corner button')].find((b) => /skip/.test(b.textContent)), r = b.getBoundingClientRect(); return [+getComputedStyle(b).opacity, r.width, r.height, r.left] })
+      check(`${w}: then it can be seen and tapped`, o[0] > 0.9 && o[1] >= 44 && o[2] >= 44 && o[3] >= 0, o.map((v) => +v.toFixed(2)).join())
+      await page.screenshot({ path: `shots/t-open-${w}.png` })
+      await page.touchscreen.tap(w / 2, h * 0.6)
+      check(`${w}: a tap begins the universe`, await until(page, 'bang', 8000))
+      check(`${w}: no errors`, !errors.length, errors[0] ?? ''); await browser.close()
+    }
+  },
+  /** Skipping before the planet exists: the letter must not wait for it. */
+  async early() {
+    const { browser, page, errors } = await open({ ready: false, context: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, init: () => {
+      const f = window.fetch; window.fetch = (u, ...a) => /world/.test(String(u)) ? new Promise((r) => setTimeout(r, 9000)).then(() => f(u, ...a)) : f(u, ...a)
+    } })
+    const skip = button(page, 'skip to the wish'); await skip.waitFor({ timeout: 20000 }); const t0 = Date.now(); await skip.tap()
+    await page.waitForSelector('#letter.on', { timeout: 20000 })
+    check('skipping early opens the letter at once', Date.now() - t0 < 3000, `${Date.now() - t0} ms`)
+    check('before the planet has loaded', !(await page.evaluate(() => !!window.__dev)))
+    await page.waitForFunction(() => window.__dev?.ready, null, { timeout: 40000 }); await page.waitForTimeout(3200); await page.screenshot({ path: 'shots/t-early.png' })
     check('no errors', !errors.length, errors[0] ?? ''); await browser.close()
   },
   async denied() {
@@ -101,21 +128,51 @@ const S = {
     }
     check('no errors', !errors.length, errors[0] ?? ''); await browser.close()
   },
+  /** Nothing drawn on the canvas may touch the words, at any scroll position. */
+  async clear() {
+    const { browser, page, errors } = await open()
+    for (const [w, h] of [[320, 568], [390, 844], [844, 390], [768, 1024], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width: w, height: h })
+      await page.evaluate(() => { window.__dev.seek('open', 0, false); window.__dev.seek('wish', 0, false) }); await page.waitForTimeout(1200)
+      const r = await page.evaluate(async () => {
+        const d = window.__dev.app, l = document.getElementById('letter'), g = d.renderer.getContext(), c = d.renderer.domElement, k = c.width / innerWidth
+        const box = l.firstElementChild.getBoundingClientRect(), W = Math.floor(box.width * k), bottom = Math.ceil(innerHeight * 0.18 * k), H = c.height - bottom, px = new Uint8Array(W * H * 4)
+        let worst = 0
+        for (let i = 0; i < 40; i++) { d.step(0.25); g.readPixels(Math.floor(box.left * k), bottom, W, H, g.RGBA, g.UNSIGNED_BYTE, px); for (let j = 0; j < px.length; j += 4) worst = Math.max(worst, px[j], px[j + 1], px[j + 2]) }
+        const more = document.getElementById('more').getBoundingClientRect()
+        const all = new Uint8Array(c.width * c.height * 4); g.readPixels(0, 0, c.width, c.height, g.RGBA, g.UNSIGNED_BYTE, all)
+        return { worst, earth: all.reduce((m, v, i) => i % 4 < 3 ? Math.max(m, v) : m, 0), more: [more.top / innerHeight, more.bottom / innerHeight], shown: document.getElementById('more').classList.contains('on') }
+      })
+      check(`${w}x${h}: nothing behind the letter`, r.worst < 8 && r.earth > 60, `brightest pixel ${r.worst}; the Earth below it ${r.earth}`)
+      check(`${w}x${h}: the scroll hint shows, below the words`, r.shown && r.more[0] > 0.82 && r.more[1] < 0.93, r.more.map((v) => v.toFixed(3)).join())
+    }
+    check('no errors', !errors.length, errors[0] ?? ''); await browser.close()
+  },
   async letter() {
     const { browser, page, errors } = await open({ context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, permissions: ['clipboard-read', 'clipboard-write'] } })
     await page.evaluate(() => { navigator.share = undefined; window.__dev.seek('open', 0, false) })
-    await button(page, 'skip to the wish').dispatchEvent('click')
+    await button(page, 'skip to the wish').tap()
     check('skip leads to the wish', await until(page, 'wish', 4000))
     check('the opening is gone', await page.evaluate(() => !document.querySelector('#dot.on, #begin.on')))
     await page.waitForTimeout(3500); await page.screenshot({ path: 'shots/t-letter-1.png' })
     await page.evaluate(() => { const l = document.getElementById('letter'); l.scrollTop = l.scrollHeight }); await page.waitForTimeout(9000)
+    check('the scroll hint goes once it is understood', await page.evaluate(() => !document.getElementById('more').classList.contains('on')))
     await page.screenshot({ path: 'shots/t-letter-2.png' })
     check('every paragraph has appeared', await page.evaluate(() => [...document.querySelectorAll('#letter p, #letter h2')].every((p) => p.classList.contains('on'))))
-    await button(page, 'Share this with someone').tap(); await page.waitForTimeout(300)
+    await button(page, 'Share').tap(); await page.waitForTimeout(300)
     const link = await page.evaluate(() => navigator.clipboard.readText()).catch((e) => e.message)
-    check('sharing copies the plain address', link === 'http://localhost:5210/', link)
+    check('sharing copies the plain address', link === DEV, link)
     await button(page, 'One last thing').tap()
     check('the last star answers', await until(page, 'star', 3000)); await page.waitForTimeout(4200)
+    check('it says what to do', await page.evaluate(() => { const h = document.getElementById('hold'); return h.textContent === 'Hold the star' && getComputedStyle(h).opacity > 0.9 }))
+    await page.screenshot({ path: 'shots/t-star.png' })
+    const was = await page.evaluate(() => window.__dev.app.letter.place)
+    await button(page, 'back to the letter').tap(); await until(page, 'wish', 2000); await page.waitForTimeout(2200); await page.screenshot({ path: 'shots/t-back.png' })
+    const back = await page.evaluate(() => [document.getElementById('letter').scrollTop, document.querySelectorAll('#letter p.on, #letter h2.on').length, window.__dev.app.star.show])
+    check('there is a way back, to the same place', back[0] > 100 && Math.abs(back[0] - was) < 2 && back[1] === 13 && back[2] === 0, back.join())
+    await button(page, 'One last thing').tap(); await until(page, 'star', 3000); await page.waitForTimeout(4200)
+    await page.touchscreen.tap(195, 370); check('a tapped star gathers and leaves by itself', await until(page, 'launch', 5000))
+    await page.evaluate(() => window.__dev.seek('star', 3, false)); await page.waitForTimeout(500)
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: 370 }] }); await page.waitForTimeout(2600)
     await page.screenshot({ path: 'shots/t-star-held.png' })
@@ -195,6 +252,11 @@ const S = {
     await page.waitForTimeout(3200); await page.screenshot({ path: 'shots/t-plain.png' })
     check('without WebGL the words still come', (await page.locator('#line').innerText()).includes('In a universe'))
     await page.waitForSelector('#letter.on', { timeout: 25000 }); check('and so does the wish', true)
+    await page.evaluate(() => { const l = document.getElementById('letter'); l.scrollTop = l.scrollHeight }); await page.waitForTimeout(5000); await page.screenshot({ path: 'shots/t-plain-letter.png' })
+    await button(page, 'One last thing').click(); await page.waitForTimeout(3500); await page.screenshot({ path: 'shots/t-plain-star.png' })
+    await button(page, 'back to the letter').click(); check('back to the letter', await page.evaluate(() => document.getElementById('letter').classList.contains('on')))
+    await page.waitForTimeout(700); await button(page, 'One last thing').click(); await page.waitForTimeout(2500); await page.mouse.click(700, 400)
+    await page.waitForSelector('#dot.on', { timeout: 12000 }); check('a tapped star leads back to the dot', true)
     check('development jumps are not in production', await page.evaluate(() => !('__dev' in window)))
     check('no errors', !errors.length, errors[0] ?? ''); await browser.close()
   },
