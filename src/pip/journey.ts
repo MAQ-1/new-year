@@ -46,7 +46,7 @@ export class Journey {
       if (!k && route.length > 1 && tangled) { this.legs.push({ kind: 'pause', at: b, d: 0.85, mood: 'map' }); this.reactions.push('map') }
     })
     // at most one look up at a daunting climb, before it starts
-    if (!this.reactions.length) { const w = this.legs[0] as Leg & { kind: 'walk' }; let run = 0, at = -1; for (let i = w.a; i <= w.b; i++) { if (this.slope[i]! > 0.98 && !round[i]) { run += path.step; if (run > 0.62) { at = i - Math.round(run / path.step); break } } else run = 0 } if (at >= w.a && w.kind === 'walk') { const a = Math.max(w.a, at), d1 = this.clock[a]!; this.legs.splice(0, 1, ...(a > w.a + 2 ? [{ kind: 'walk', a: w.a, b: a, d: d1 } as Leg] : []), { kind: 'pause', at: a, d: 0.5, mood: 'up' }, { kind: 'walk', a, b: w.b, d: w.d - d1 }); this.reactions.push('nervous') } }
+    if (!this.reactions.length) { const w = this.legs[0] as Leg & { kind: 'walk' }; let run = 0, at = -1; for (let i = w.a; i <= w.b; i++) { if (this.slope[i]! > 0.98 && !round[i]) { run += path.step; if (run > 0.62) { at = i - Math.round(run / path.step) + 1; break } } else run = 0 } if (at >= w.a && w.kind === 'walk') { const a = Math.max(w.a, at), d1 = this.clock[a]!; this.legs.splice(0, 1, ...(a > w.a + 2 ? [{ kind: 'walk', a: w.a, b: a, d: d1 } as Leg] : []), { kind: 'pause', at: a, d: 0.5, mood: 'up' }, { kind: 'walk', a, b: w.b, d: w.d - d1 }); this.reactions.push('nervous') } }
     if (t.heart) { this.legs.push({ kind: 'pause', at: route.at(-1)![1], d: 0.75, mood: 'love' }); this.reactions.push('love') }
     this.travel = this.legs.reduce((s, l) => s + l.d, 0); this.dur = EMERGE + this.travel + ARRIVE
     this.cycle = clamp((len / time) * 0.34, 0.15, 0.4)

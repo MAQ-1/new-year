@@ -32,7 +32,7 @@ export class Stage {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.tier > 0 || devicePixelRatio < 2, powerPreference: 'high-performance', stencil: false })
     r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 0.94
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap
-    r.info.autoReset = false
+    r.info.autoReset = false; r.debug.checkShaderErrors = import.meta.env.DEV
     U.uPaper.value = paperTexture(r)
     const s = this.sun; s.castShadow = true; const size = [1024, 1536, 2048][this.tier]!
     s.shadow.mapSize.set(size, size); s.shadow.radius = 3.4 * (size / 2048) + 0.6; s.shadow.bias = -0.0006; s.shadow.normalBias = 0.012

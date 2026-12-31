@@ -15,8 +15,8 @@ export function foldShot(aspect: number, pw: number, ph: number): Shot { return 
 export function ballShot(aspect: number): Shot { return { x: 0, y: 0.84, z: 0, el: 30, az: -7, dist: distanceFor(tall(aspect) ? Math.max(2.6 / aspect, 4.3) : 3.9), sx: 0, sy: tall(aspect) ? 0.06 : 0 } }
 /** The final picture: greeting below on tall screens, beside on wide ones. */
 export function worldShot(aspect: number): Shot {
-  if (tall(aspect)) return { x: 0, y: FLOAT, z: 0, el: 15, az: 0, dist: distanceFor(Math.max(2 / 0.69 / aspect, 4.95)), sx: 0, sy: clamp(0.155 + (0.5 - aspect) * 0.12, 0.125, 0.165) }
-  return { x: 0, y: FLOAT, z: 0, el: 15, az: 0, dist: distanceFor(Math.max(3.55, 2 / 0.46 / aspect)), sx: clamp(0.115 + (aspect - 1) * 0.13, 0.15, 0.2), sy: -0.085 }
+  if (tall(aspect)) { const view = Math.max(2 / 0.69 / aspect, 4.95); return { x: 0, y: FLOAT, z: 0, el: 15, az: 0, dist: distanceFor(view), sx: 0, sy: Math.min(clamp(0.155 + (0.5 - aspect) * 0.12, 0.125, 0.165), 0.48 - 1.86 / view) } }
+  const view = Math.max(3.32, 2 / 0.46 / aspect); return { x: 0, y: FLOAT, z: 0, el: 15, az: 0, dist: distanceFor(view), sx: clamp(0.115 + (aspect - 1) * 0.13, 0.15, 0.2), sy: -0.4 / view }
 }
 /** Planet centred, for the middle of the growing. */
 export function growShot(aspect: number): Shot { const s = worldShot(aspect); return { ...s, el: 20, az: -4, dist: s.dist * (tall(aspect) ? 0.93 : 0.92), sx: s.sx * 0.35, sy: tall(aspect) ? s.sy * 0.5 : -0.05 } }

@@ -9,6 +9,7 @@ import { RAD, mix, smooth, spring } from '../core/math.ts'
 const DIST = 2.6, W = 0.24, H = 0.16
 /** A real envelope that Pip throws at the lens, and the folded sheet inside it. Lives in front of the camera. */
 export class Letter {
+  get group() { return this.g }
   private g = new THREE.Group(); private env = new THREE.Group(); private flap = new THREE.Group(); private sheet = new THREE.Group(); private folds: THREE.Group[] = []; private stage: Stage; private s = { fly: 0, flap: 0, out: 0, drop: 0, unfold: 0, grow: 0 }
   private from = new THREE.Vector3(); private box: DOMRect | null = null; private tl: gsap.core.Timeline | null = null; private live = false; private v = new THREE.Vector3(); private inv = new THREE.Matrix4()
   constructor(stage: Stage) {
@@ -30,7 +31,7 @@ export class Letter {
     this.env.position.set(mix(this.v.x, cx, f), mix(this.v.y, cy - 0.03, f) + Math.sin(f * Math.PI) * 0.35 - s.drop * h * px * 0.95, mix(this.v.z, -DIST, f)); this.env.rotation.set((1 - f) * 0.5 - s.drop * 0.5, Math.sin(f * Math.PI) * 0.5, (1 - f) * -0.5 + Math.sin(f * Math.PI * 2) * 0.25); this.env.scale.setScalar(big * (f < 0.12 ? spring(f / 0.12, 0.5) : 1))
     this.flap.rotation.x = s.flap * Math.PI * 0.97; this.flap.position.z = mix(0.0055, -0.003, s.flap)
     const b = this.box!, bw = b.width * px, bh = b.height * px, fx = (b.left + b.width / 2 - w / 2) * px + cx, top = -(b.top - h / 2) * px + cy, g = s.grow, w0 = W * 0.92 * big, h0 = H * 0.86 * big, e = smooth(0, 1, g)
-    this.sheet.visible = f > 0.98 && s.flap > 0.5; const sw = mix(w0, bw, e), ph = mix(h0, bh / 3, e); this.sheet.scale.set(sw, ph, ph); this.sheet.position.set(mix(this.env.position.x, fx, e), mix(cy - 0.03 + h0 / 2 + s.out * h0 * 0.95, top, e), -DIST + mix(0.0, 0.02, s.out) + 0.0)
-    const u = smooth(0, 0.72, s.unfold), u2 = smooth(0.3, 1, s.unfold); this.folds[0]!.rotation.x = 0.35 * Math.sin(s.unfold * Math.PI) * -0.4; this.folds[1]!.rotation.x = -(1 - u) * Math.PI * 0.985; this.folds[2]!.rotation.x = (1 - u2) * Math.PI * 0.985
+    this.sheet.visible = f > 0.98 && s.flap > 0.5; const sw = mix(w0, bw, e), ph = mix(h0, bh / 3, e); this.sheet.scale.set(sw, ph, ph); this.sheet.position.set(mix(this.env.position.x, fx, e), mix(cy - 0.03 + h0 / 2 + s.out * h0 * 0.95, top, e), -DIST + 0.03 * e)
+    const u = smooth(0, 0.72, s.unfold), u2 = smooth(0.3, 1, s.unfold); this.folds[0]!.rotation.x = 0.35 * Math.sin(s.unfold * Math.PI) * -0.4; this.folds[1]!.rotation.x = -(1 - u) * Math.PI * 0.998; this.folds[2]!.rotation.x = (1 - u2) * Math.PI * 0.998
   }
 }

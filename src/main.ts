@@ -6,16 +6,19 @@ import { Sound } from './core/audio.ts'
 import { deskShot, worldShot } from './core/shots.ts'
 import { type V2, clamp, damp, smooth } from './core/math.ts'
 import { Desk } from './desk/desk.ts'
-import { type Drawing, type Stroke, fromCode, littleJourney, pack, pageSize, read, strokeLength, toCode, trace, unpack } from './draw/path.ts'
+import { type Drawing, type Path, type Stroke, type Traits, fromCode, littleJourney, pack, pageSize, read, strokeLength, toCode, trace, unpack } from './draw/path.ts'
 import { loadMotion, loadSheet } from './paper/data.ts'
 import { Ink } from './paper/ink.ts'
 import { lettering } from './paper/lettering.ts'
 import { Sheet, THICK } from './paper/sheet.ts'
 import { Film } from './film.ts'
+import { Planet } from './world/planet.ts'
+import { type World, imagine } from './world/layout.ts'
 import { Pip } from './pip/pip.ts'
 import * as P from './pip/poses.ts'
 import { Interface } from './ui/interface.ts'
 import { Letter } from './ui/letter.ts'
+import { MESSAGE } from './ui/message.ts'
 import { postcard } from './ui/postcard.ts'
 
 type State = 'loading' | 'desk' | 'film' | 'world' | 'letter'
@@ -28,7 +31,7 @@ class App {
   private page: [number, number] = [4, 3]; private portrait = false; private pen: { id: number; last: V2; t: number; speed: number } | null = null
   private quiet = 0; private ready = false; private going = false; private demo: { t: number; s: Stroke; i: number } | 'done' | null = null; private idle = 0; private auto: { s: Stroke; t: number; i: number } | null = null
   private ray = new THREE.Raycaster(); private nd = new THREE.Vector2(); private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -THICK); private v = new THREE.Vector3(); private words: THREE.Texture | null = null
-  private drag: { x: number; y: number; x0: number; y0: number; t: number; moved: boolean } | null = null; private vel = { x: 0, y: 0 }; private touches = new Map<number, V2>(); private pinch = 0; private zoom = 1; private zoomTo = 1; private lastTouch = 0; private pips = 0; private pipAt = -9; private bird = { t: 14, on: false }; private last = 0
+  private drag: { x: number; y: number; x0: number; y0: number; t: number; moved: boolean } | null = null; private vel = { x: 0, y: 0 }; private touches = new Map<number, V2>(); private pinch = 0; private zoom = 1; private zoomTo = 1; private lastTouch = 0; private pips = 0; private pipAt = -9; private bird = { t: 14, on: false }; private last = 0; private jobs: (() => boolean | void)[] = []; private built = false; private building = false; private priming = false
   private ro = new ResizeObserver(() => this.fit())
 
   constructor(canvas: HTMLCanvasElement) {
@@ -41,8 +44,10 @@ class App {
     const shared = location.hash.startsWith('#w=') ? unpack(fromCode(location.hash.slice(3)) ?? new Uint8Array()) : null
     this.portrait = shared ? shared.portrait : st.portrait; this.page = pageSize(this.portrait)
     this.desk = new Desk(st); this.sheet = new Sheet(d, this.portrait); this.ink = new Ink(st.renderer, [288, 384, 480][st.tier]!, this.portrait); this.sheet.u.uInk.value = this.ink.target.texture; st.scene.add(this.desk.group, this.sheet.mesh); this.write(); this.fit(); this.listen()
+    // let the driver compile everything on the desk at once instead of one after another
+    st.aim(); await Promise.race([st.renderer.compileAsync(st.scene, st.camera).catch(() => {}), new Promise((r) => setTimeout(r, 4000))])
     this.state = 'desk'; this.ro.observe(document.getElementById('stage')!); requestAnimationFrame(this.frame); document.body.classList.add('here')
-    loadMotion(d).then((m) => { this.sheet.setMotion(m); this.ready = true; if (DEV) (window as unknown as { ready: boolean }).ready = true }).catch(() => setTimeout(() => loadMotion(d).then((m) => { this.sheet.setMotion(m); this.ready = true }).catch(() => this.ui.trouble()), 2500))
+    loadMotion(d).then((m) => { this.sheet.setMotion(m); this.ready = true; this.prime(); if (DEV) (window as unknown as { ready: boolean }).ready = true }).catch(() => setTimeout(() => loadMotion(d).then((m) => { this.sheet.setMotion(m); this.ready = true }).catch(() => this.ui.trouble()), 2500))
     if (shared) this.play(shared)
   }
   private write(after: 'top' | 'bottom' = 'top') { this.words?.dispose(); this.words = this.sheet.u.uText.value = lettering(this.portrait, [300, 400, 480][this.stage.tier]!, after, this.stage.renderer) }
@@ -101,17 +106,37 @@ class App {
   private shared: Drawing | null = null
   private redo() { this.unprepare(); this.ink.clear(); this.strokes = []; this.quiet = 0; this.ui.tools(false); this.desk.release(); this.sound.rustle() }
 
-  private unprepare() { if (this.film && this.state === 'desk') { this.film.dispose(); this.film = null; this.stage.scene.add(this.sheet.mesh) } }
+  private unprepare() { this.built = this.building = false; if (!this.priming) this.jobs = []; if (this.film && this.state === 'desk') { this.film.dispose(); this.film = null; this.stage.scene.add(this.sheet.mesh) } }
   /** Builds the world while the visitor is deciding, so nothing stutters later. */
   private prepare() {
-    if (this.film || this.pen || !this.strokes.length || this.state !== 'desk' || !this.ready) return
-    const bytes = pack({ portrait: this.portrait, strokes: this.strokes }), d = unpack(bytes); if (!d) return; const path = trace(d), traits = read(path, bytes); this.code = toCode(bytes)
+    if (this.film || this.building || this.pen || !this.strokes.length || this.state !== 'desk' || !this.ready) return; this.built = this.priming = false; this.building = true; this.jobs = [() => this.assemble()]
+  }
+  private assemble() {
+    const bytes = pack({ portrait: this.portrait, strokes: this.strokes }), d = unpack(bytes); if (!d) { this.building = false; return } this.code = toCode(bytes); const path = trace(d)
+    this.jobs.push(() => { const traits = read(path, bytes); this.jobs.push(() => { const world = imagine(path, traits); this.jobs.push(() => this.raise(path, traits, world)) }) })
+  }
+  private raise(path: Path, traits: Traits, world: World) {
     const low = path.pts.filter((p) => p.y > this.page[1] / 2 - 0.85).length > path.pts.length * 0.03, foot = path.pts.filter((p) => p.y < -this.page[1] / 2 + 0.6).length; this.write(low && foot === 0 ? 'bottom' : 'top')
-    this.film = new Film(this.stage, this.sheet, this.desk, this.pip, this.sound, path, traits, { caption: (t) => this.ui.caption(t), greeting: (n) => this.ui.greeting(n), arrived: () => this.arrive() })
-    const f = this.film; f.planet.root.visible = f.planet.air.visible = true; for (const o of [f.planet.root, f.planet.air]) o.traverse((x) => { if (x instanceof THREE.Mesh) x.visible = true }); this.pip.group.visible = false; void this.stage.renderer.compileAsync(this.stage.scene, this.stage.camera).catch(() => {}); f.planet.root.visible = f.planet.air.visible = false
+    this.film = new Film(this.stage, this.sheet, this.desk, this.pip, this.sound, path, traits, { caption: (t) => this.ui.caption(t), greeting: (n) => this.ui.greeting(n), arrived: () => this.arrive() }, world)
+    const p = this.film.planet; p.root.visible = p.air.visible = this.pip.group.visible = false; this.jobs.push(...p.steps.splice(0), ...this.warmers(() => p), () => { this.built = true; this.building = false })
+  }
+  /** Draws hidden things once into a single pixel, so the graphics driver has met every shader before it is needed. */
+  private warmers(planet: () => Planet): (() => boolean | void)[] {
+    let done = false, asked = 0; const st = this.stage, r = st.renderer, show = (pick: (p: Planet) => THREE.Object3D[]) => () => {
+      const p = planet(), on = new Set(pick(p)), was: [THREE.Object3D, boolean][] = [], set = (o: THREE.Object3D, v: boolean) => { was.push([o, o.visible]); o.visible = v }, grow = U.uGrow.value, loose = !p.root.parent; if (loose) st.scene.add(p.root, p.air)
+      for (const g of [p.root, p.air]) { set(g, true); for (const c of g.children) { set(c, on.has(c)); if (on.has(c)) c.traverse((x) => { if (x !== c) set(x, true) }) } } for (const o of on) if (o.parent !== p.root && o.parent !== p.air) o.traverse((x) => set(x, true))
+      U.uGrow.value = 9; r.setScissorTest(true); r.setScissor(0, 0, 1, 1); r.setViewport(0, 0, 1, 1); st.aim(); r.render(st.scene, st.camera); r.setScissorTest(false); r.setViewport(0, 0, st.w, st.h); U.uGrow.value = grow; for (const [o, v] of was.reverse()) o.visible = v; if (loose) { p.root.removeFromParent(); p.air.removeFromParent() }
+    }
+    return [() => { if (!asked) { asked = performance.now(); const p = planet(), loose = !p.root.parent; if (loose) st.scene.add(p.root, p.air); this.pip.group.parent ?? st.scene.add(this.pip.group); r.compileAsync(st.scene, st.camera).then(() => { done = true }, () => { done = true }); if (loose) { p.root.removeFromParent(); p.air.removeFromParent() } } return !(done || performance.now() - asked > 2500) },
+      ...[0, 1, 2, 3].map((k) => show((p) => p.root.children.filter((_, i) => i % 4 === k))), show((p) => p.air.children.slice(0, 5)), show((p) => p.air.children.slice(5)), show(() => [this.pip.group, this.letter.group])]
+  }
+  /** While the visitor is still reading the page, builds an example world so its shaders are ready for the real one. */
+  private prime() {
+    if (this.strokes.length || this.auto) return; const by = pack({ portrait: this.portrait, strokes: [littleJourney({ x: 0, y: -0.3 }, this.portrait)] }), path = trace(unpack(by)!); let w: World
+    this.priming = true; this.pip.group.visible = false; this.jobs = [() => { w = imagine(path, { ...read(path, by), river: 0.8, lakes: 0.8 }) }, () => this.sheet.setWorld(w), () => { const p = this.primer = new Planet(w, this.sheet, this.stage.tier); this.jobs.push(...p.steps.map((s) => () => { s(); p.steps.shift() }), ...this.warmers(() => p), () => { this.pip.group.removeFromParent(); this.priming = false }) }]
   }
   private go() { if (this.state !== 'desk' || !this.strokes.length) return; this.going = true; this.ui.tools(false) }
-  private begin() { this.prepare(); if (!this.film) return; this.going = false; this.state = 'film'; this.desk.release(); this.stage.renderer.domElement.style.cursor = ''; this.pip.group.visible = true; this.film.update(0); this.sound.pop(); this.ui.film(true); try { history.replaceState(null, '', location.pathname + location.search) } catch { /* sandboxed */ } }
+  private begin() { this.cut = false; this.prepare(); if (!this.film || !this.built) return; this.going = false; this.state = 'film'; this.desk.release(); this.stage.renderer.domElement.style.cursor = ''; this.pip.group.visible = true; this.film.update(0); this.sound.pop(); this.ui.film(true); try { history.replaceState(null, '', location.pathname + location.search) } catch { /* sandboxed */ } }
   private skip() { if (this.state === 'film' && this.film) { this.film.seek(this.film.mark.plant); this.ui.caption(null) } }
   private arrive() { this.state = 'world'; this.ui.film(false); this.ui.arrived(); this.lastTouch = 0; this.act('idle') }
 
@@ -144,6 +169,7 @@ class App {
       else if (this.demo && this.demo !== 'done') { const d = this.demo; d.t += dt; if (d.t < 0.7) this.hold(d.s[0]!, 0.25 * (1 - smooth(0.4, 0.7, d.t))); else { const want = Math.min(d.s.length, Math.floor((d.t - 0.7) * 38)); if (!d.i && want) { this.ink.begin(d.s[0]!); d.i = 1 } while (d.i < want) this.ink.move(d.s[d.i++]!, 9); if (d.i < d.s.length) this.hold(d.s[d.i]!); else if (d.t < 3.4) this.desk.release(); else { this.ink.clear(); this.demo = 'done' } } }
     } else if (this.film) {
       const f = this.film; f.update(dt)
+      if (this.state === 'film' && this.calm && !this.cut && f.t > f.mark.fold - 0.1) { this.cut = true; void this.ui.veil(true).then(() => { f.seek(f.mark.plant - 0.3); this.ui.caption(null); void this.ui.veil(false) }) }
       if (this.state === 'world') {
         this.lastTouch += dt; if (!this.drag) { this.turn(this.vel.x * dt, this.vel.y * dt); this.vel.x *= Math.exp(-2.3 * dt); this.vel.y *= Math.exp(-2.3 * dt); if (this.lastTouch > 7) { f.spin.slerp(new THREE.Quaternion(), 1 - Math.exp(-0.9 * smooth(7, 9, this.lastTouch) * dt)); this.zoomTo = damp(this.zoomTo, 1, 0.7, dt) } }
         const t = U.uTime.value; if (this.actName !== 'sit' && this.lastTouch > 16 && t - this.actT > 4) this.act('sit'); if (this.actName === 'sit' && this.lastTouch < 1) this.act('idle')
@@ -156,15 +182,22 @@ class App {
     requestAnimationFrame(this.frame); if (document.hidden) return; const raw = this.last ? now - this.last : 16; this.last = now; if (this.frozen) return
     this.advance(Math.min(raw, 60) / 1000); this.stage.pace(raw)
   }
+  /** For visitors who ask for less motion: the page fades to the finished world instead of folding and flying. */
+  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches; private cut = false
   frozen = false
-  advance(dt: number) { U.uTime.value += dt; this.step(dt); this.desk.update(dt, this.stage.studio.uStudio.value); this.letter.update(); this.ink.flush(); this.sound.update(); this.stage.render() }
+  /** Kept, never shown: it holds on to the compiled shaders. */
+  primer: Planet | null = null
+  advance(dt: number) { U.uTime.value += dt; this.step(dt); if (this.jobs.length && !this.pen && !(this.auto && !this.shared)) { const j = this.jobs.shift()!; if (j()) this.jobs.unshift(j) } this.desk.update(dt, this.stage.studio.uStudio.value); this.letter.update(); this.ink.flush(); this.sound.update(); this.stage.render() }
 
   /** For the tests: draws a line and jumps to a moment of the film. */
   debug = {
     draw: (s: Stroke[]) => { this.demo = 'done'; this.unprepare(); this.ink.clear(); this.strokes = s; this.ink.draw(s); this.sheet.u.uWrite.value.x = 1.3 },
-    at: (t: number | string, wait = 0) => { this.prepare(); if (this.state === 'desk') this.begin(); const f = this.film!; let T = typeof t === 'number' ? t : 0; if (typeof t === 'string') { const m = /^(\w+)([+-][\d.]+)?$/.exec(t)!; T = (m[1] === 'journey' ? 0 : f.mark[m[1] as keyof Film['mark']]) + +(m[2] ?? 0) } if (T > 1) f.seek(Math.max(0, T - 0.8)); this.frozen = true; const n = Math.round((T - f.t) * 60); for (let i = 0; i < n; i++) { U.uTime.value += 1 / 60; f.update(1 / 60) } for (let i = 0; i < wait * 60; i++) { U.uTime.value += 1 / 60; f.update(1 / 60) } this.advance(0) },
+    finish: () => { this.prepare(); for (let i = 0; i < 80 && this.jobs.length; i++) { const j = this.jobs.shift()!; j() } },
+    at: (t: number | string, wait = 0) => { if (this.state === 'desk') { if (!this.film) { this.jobs = []; this.prepare() } this.debug.finish() } if (this.state === 'desk') this.begin(); const f = this.film!; let T = typeof t === 'number' ? t : 0; if (typeof t === 'string') { const m = /^(\w+)([+-][\d.]+)?$/.exec(t)!; T = (m[1] === 'journey' ? 0 : f.mark[m[1] as keyof Film['mark']]) + +(m[2] ?? 0) } if (T > 1) f.seek(Math.max(0, T - 0.8)); this.frozen = true; const n = Math.round((T - f.t) * 60); for (let i = 0; i < n; i++) { U.uTime.value += 1 / 60; f.update(1 / 60) } for (let i = 0; i < wait * 60; i++) { U.uTime.value += 1 / 60; f.update(1 / 60) } this.advance(0) },
   }
 }
 
+/** No 3D here: the message still arrives. */
+function plain() { document.body.classList.add('plain'); const a = document.querySelector('#plain article')!; if (!a.childElementCount) for (const t of MESSAGE) { const p = document.createElement('p'); p.textContent = t; p.style.whiteSpace = 'pre-line'; a.append(p) } }
 const canvas = document.getElementById('view') as HTMLCanvasElement
-try { const app = new App(canvas); if (DEV) Object.assign(window, { app, U, THREE }); app.load().catch((e) => { console.error(e); app.ui.trouble() }) } catch (e) { console.error(e); document.body.classList.add('plain') }
+try { const app = new App(canvas); if (DEV) Object.assign(window, { app, U, THREE }); app.load().catch((e) => { console.error(e); app.ui.trouble() }) } catch (e) { console.error(e); plain() }

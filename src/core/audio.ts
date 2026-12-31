@@ -1,5 +1,6 @@
 import { clamp, mix } from './math.ts'
 
+const LOUD = 1.8
 /** Every sound is synthesised here: filtered noise for paper and pencil, plucked sines for the music box. Nothing is downloaded. */
 export class Sound {
   on = true
@@ -13,7 +14,7 @@ export class Sound {
     if (this.c) { if (this.c.state === 'suspended' && !document.hidden) void this.c.resume(); return }
     const C = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext; if (!C) return
     const c = this.c = new C(), comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3; comp.connect(c.destination)
-    this.out = c.createGain(); this.out.gain.value = this.on ? 0.85 : 0; this.out.connect(comp)
+    this.out = c.createGain(); this.out.gain.value = this.on ? LOUD : 0; this.out.connect(comp)
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
     // a small warm room
     const len = c.sampleRate * 1.9, ir = c.createBuffer(2, len, c.sampleRate); for (let k = 0; k < 2; k++) { const q = ir.getChannelData(k); let lp = 0; for (let i = 0; i < len; i++) { lp += (Math.random() * 2 - 1 - lp) * 0.32; q[i] = lp * (1 - i / len) ** 3.2 } }
@@ -22,7 +23,7 @@ export class Sound {
     this.pencil = loop('bandpass', 2600, 0.9, 0); const room = loop('lowpass', 190, 0.4, 0), wind = loop('bandpass', 420, 0.7, 0); this.air = { room: room.g, wind: wind.g }; room.g.gain.setTargetAtTime(0.028, c.currentTime, 1.5)
     const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.11; lg.gain.value = 170; lfo.connect(lg).connect(wind.f.frequency); lfo.start()
   }
-  toggle() { this.on = !this.on; try { localStorage.setItem('sound', this.on ? 'on' : 'off') } catch { /* private mode */ } this.wake(); if (this.c) this.out.gain.setTargetAtTime(this.on ? 0.85 : 0, this.c.currentTime, 0.08); return this.on }
+  toggle() { this.on = !this.on; try { localStorage.setItem('sound', this.on ? 'on' : 'off') } catch { /* private mode */ } this.wake(); if (this.c) this.out.gain.setTargetAtTime(this.on ? LOUD : 0, this.c.currentTime, 0.08); return this.on }
   hush(hidden: boolean) { if (!this.c) return; void (hidden ? this.c.suspend() : this.c.resume()) }
 
   /** Pencil on paper; louder and brighter with speed, in page units a second. */

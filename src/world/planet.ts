@@ -22,26 +22,28 @@ export class Planet {
   lights = 0; mill = 0; private millBoost = 0
   private blades: { m: THREE.Object3D; s: number }[] = []; private clouds: { m: THREE.Mesh; a: number; y: number; r: number; s: number; when: number }[] = []
   private puffs: THREE.InstancedMesh | null = null; private chimneys: { p: THREE.Vector3; up: THREE.Vector3; s: number; seed: number; when: number }[] = []
-  private birds: THREE.InstancedMesh; private flock: { r: number; y: number; a: number; v: number; s: number; from: THREE.Vector3 }[] = []; birdsAt = -1
-  private works: { g: THREE.Group; open: { value: number }; at: number }[] = []; private confetti: THREE.InstancedMesh; private party = -1; private junk: { dispose(): void }[] = []
+  private birds!: THREE.InstancedMesh; private flock: { r: number; y: number; a: number; v: number; s: number; from: THREE.Vector3 }[] = []; birdsAt = -1
+  private works: { g: THREE.Group; open: { value: number }; at: number }[] = []; private confetti!: THREE.InstancedMesh; private party = -1; private junk: { dispose(): void }[] = []
   /** The bird that sometimes lands on Pip's head: 0 away, 1 perched. */
   perch = 0; perchAt = new THREE.Vector3(); private fade = { value: 1 }
-  private seaMesh: THREE.Mesh; private world: World; private sheet: Sheet
+  private seaMesh!: THREE.Mesh; private world: World; private sheet: Sheet
 
   constructor(w: World, sheet: Sheet, tier: number) {
     this.world = w; this.sheet = sheet
     this.locate(SUMMIT, this.summit); this.locate(norm([0.135, SUMMIT[1], SUMMIT[2] + 0.02]), this.flagAt)
-    this.seaMesh = this.sea(tier); this.root.add(this.seaMesh); for (const r of w.rivers) this.root.add(this.river(r))
-    this.populate(); this.makeClouds(); this.makeFlag(); this.birds = this.makeBirds(); this.makeFireworks(); this.confetti = this.makeConfetti(tier); this.makeSmoke()
-    this.root.traverse((o) => { if (o instanceof THREE.Mesh) o.frustumCulled = false }); this.air.traverse((o) => { if (o instanceof THREE.Mesh) o.frustumCulled = false })
+    // built a piece at a time, one piece a frame, so drawing never stutters
+    this.steps = [() => { this.seaMesh = this.sea(tier); this.root.add(this.seaMesh) }, () => { for (const r of w.rivers) this.root.add(this.river(r)) }, () => this.woods(), () => this.places(), () => this.details(),
+      () => { this.makeClouds(); this.makeFlag() }, () => { this.birds = this.makeBirds(); this.makeFireworks(); this.confetti = this.makeConfetti(tier); this.makeSmoke(); for (const g of [this.root, this.air]) g.traverse((o) => { if (o instanceof THREE.Mesh) o.frustumCulled = false }) }]
   }
+  steps: (() => void)[]
+  finish() { while (this.steps.length) this.steps.shift()!() }
   /** The real surface under a direction, so nothing floats and nothing sinks. */
   private locate(d: V3, out: THREE.Vector3): number { const p = toPage(d, this.world.portrait); if (this.sheet.locate(p.x, p.y, out, undefined, true)) out.sub(this.sheet.centre); else out.set(...d).multiplyScalar(1 + this.world.height(d)); const r = out.length(); out.set(...d).multiplyScalar(r); return r }
   private keep<T extends { dispose(): void }>(x: T) { this.junk.push(x); return x }
 
   private sea(tier: number) {
     const g = new THREE.IcosahedronGeometry(1, [14, 20, 26][tier]), p = g.getAttribute('position'), depth = new Float32Array(p.count)
-    for (let i = 0; i < p.count; i++) { const d = norm([p.getX(i), p.getY(i), p.getZ(i)]); depth[i] = SEA - 1 - this.world.height(d) } g.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1)); this.keep(g)
+    const seen = new Map<number, number>(); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), key = Math.round((x + 1) * 4096) * 67108864 + Math.round((y + 1) * 4096) * 8192 + Math.round((z + 1) * 4096); let v = seen.get(key); if (v === undefined) seen.set(key, (v = SEA - 1 - this.world.height(norm([x, y, z])))); depth[i] = v } g.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1)); this.keep(g)
     const m = paper({ vertexColors: false, key: 'sea', vertexPars: 'attribute float aDepth; varying float vDepth;', vertex: 'vDepth=aDepth; transformed*=1.+.0016*sin(uTime*1.1+position.x*9.+position.z*7.);', fragmentPars: 'varying float vDepth;', fragment: /* glsl */ `
       float n=texture2D(uPaper,vLocal.xy*.33+vLocal.z*.21).g, z=vDepth+(n-.5)*.026+.0022*sin(uTime*.9+n*30.);
       vec3 c0=vec3(.62,.775,.76),c1=vec3(.315,.545,.60),c2=vec3(.205,.42,.485),c3=vec3(.115,.275,.335);
@@ -85,18 +87,26 @@ export class Planet {
   private panes(kind: Kind, items: Item[], g: THREE.BufferGeometry) { return this.crowd(kind, items, g, { key: 'pane', vertexPars: 'varying float vLit;', vertex: 'vLit=aLife.w;', fragmentPars: 'varying float vLit; uniform float uLamp;', uniforms: { uLamp: this.lamp }, fragment: 'float on=vLit*uLamp; diffuseColor.rgb=mix(vec3(.23,.29,.31),vec3(.95,.72,.34),on); totalEmissiveRadiance+=vec3(1.,.60,.20)*on*(.62+.05*sin(uTime*3.+vSeed*40.));' }, true) }
   private lamp = { value: 0 }
 
-  private populate() {
-    const w = this.world, of = (k: Kind) => w.items.filter((i) => i.kind === k), split = (k: Kind, n: number) => { const a = of(k); return Array.from({ length: n }, (_, v) => a.filter((i) => Math.floor(i.seed * n * 0.999) === v)) }, [mid, light, deep] = w.land, dark = '#5C7A58'
+  private of(k: Kind) { return this.world.items.filter((i) => i.kind === k) }
+  private split(k: Kind, n: number) { const a = this.of(k); return Array.from({ length: n }, (_, v) => a.filter((i) => Math.floor(i.seed * n * 0.999) === v)) }
+  private woods() {
+    const w = this.world, [mid, light, deep] = w.land
     const G: [string, string][] = [['#5f8262', '#6d9069'], [deep === '#66804F' ? '#66804F' : '#55775a', '#789a6b'], ['#7f9f70', '#94b07c']]
-    split('pine', 3).forEach((a, v) => this.crowd('pine', a, K.pine(v, G[v]!), { sway: 0.5 }))
+    this.split('pine', 3).forEach((a, v) => this.crowd('pine', a, K.pine(v, G[v]!), { sway: 0.5 }))
     const L: [string, string, string][] = [[mid, light, '#a7bc86'], ['#7d9d6e', mid, '#8fae7a'], w.traits.heart ? ['#E6AA9E', '#EFC3B6', '#DE9788'] : w.bloom.includes('#EBC366') ? ['#D9B25A', '#E7C87C', '#CFA24C'] : [light, '#D5DFB0', mid]]
-    split('leaf', 3).forEach((a, v) => this.crowd('leaf', a, K.leafTree(v, L[v]!), { sway: 0.7 }))
-    split('mountain', 3).forEach((a, v) => this.crowd('mountain', a, K.mountain(v, mid)))
-    split('house', 3).forEach((a, v) => { const h = K.house(v, v === 1 ? '#C9805F' : w.roof), c = this.crowd('house', a, h.body), p = this.panes('house', a, h.glow); if (c && p) this.twins.set(c, p) })
+    this.split('leaf', 3).forEach((a, v) => this.crowd('leaf', a, K.leafTree(v, L[v]!), { sway: 0.7 }))
+  }
+  private places() {
+    const w = this.world, of = (k: Kind) => this.of(k), [mid] = w.land
+    this.split('mountain', 3).forEach((a, v) => this.crowd('mountain', a, K.mountain(v, mid)))
+    this.split('house', 3).forEach((a, v) => { const h = K.house(v, v === 1 ? '#C9805F' : w.roof), c = this.crowd('house', a, h.body), p = this.panes('house', a, h.glow); if (c && p) this.twins.set(c, p) })
     for (const i of of('house')) if (i.seed < 0.75) { const M = this.stand(i, new THREE.Matrix4()), v = Math.floor(i.seed * 3 * 0.999), W = [0.78, 0.92, 0.62][v]!, D = [0.62, 0.6, 0.62][v]!, top = [0.46, 0.42, 0.74][v]! + [0.42, 0.36, 0.5][v]! * 0.82 + 0.2; this.chimneys.push({ p: new THREE.Vector3(W * 0.27, top, -D * 0.16).applyMatrix4(M), up: new THREE.Vector3(...i.d), s: i.size, seed: i.seed, when: i.when }) }
     const wm = of('windmill'); if (wm.length) { const g = K.windmill(w.roof); this.keep(g.blades); const m = this.keep(paper({ key: 'blade' })); for (const i of wm) { const h = new THREE.Group(); h.matrixAutoUpdate = false; h.matrix.copy(this.stand(i, new THREE.Matrix4())); const b = new THREE.Mesh(g.blades, m); b.position.set(...g.hub); b.castShadow = b.receiveShadow = true; h.add(b); h.userData.when = i.when; this.root.add(h); this.blades.push({ m: b, s: 0 }) } const c = this.crowd('windmill', wm, g.body), p = this.panes('windmill', wm, g.glow); if (c && p) this.twins.set(c, p) }
     const lh = K.lighthouse(w.roof), lc = this.crowd('lighthouse', of('lighthouse'), lh.body), lp = this.panes('lighthouse', of('lighthouse'), lh.glow); if (lc && lp) this.twins.set(lc, lp)
-    split('flower', 3).forEach((a, v) => this.crowd('flower', a, K.flower(v, w.bloom[v % w.bloom.length]!), { sway: 0.8 })); this.crowd('heartflower', of('heartflower'), K.heartFlower(), { sway: 0.4 })
+  }
+  private details() {
+    const w = this.world, of = (k: Kind) => this.of(k), [mid] = w.land, dark = '#5C7A58'
+    this.split('flower', 3).forEach((a, v) => this.crowd('flower', a, K.flower(v, w.bloom[v % w.bloom.length]!), { sway: 0.8 })); this.crowd('heartflower', of('heartflower'), K.heartFlower(), { sway: 0.4 })
     this.crowd('bush', of('bush'), K.bush([mid, dark])); this.crowd('rock', of('rock'), K.rock()); this.crowd('bicycle', of('bicycle'), K.bicycle()); this.crowd('bridge', of('bridge'), K.bridge()); this.crowd('tent', of('tent'), K.tent())
     this.crowd('boat', of('boat'), K.boat(), { key: 'boat', vertex: '{ float r=.09*sin(uTime*1.3+aLife.y*9.); transformed.xy=mat2(cos(r),-sin(r),sin(r),cos(r))*transformed.xy; transformed.y+=.03*sin(uTime*1.7); }' })
     this.crowd('whale', of('whale'), K.whale(), { key: 'whale', vertex: '{ float dive=smoothstep(-.35,.25,sin(uTime*.33+1.)); transformed.y=transformed.y*mix(.12,1.,dive)-(1.-dive)*.1; transformed.z+=.10*sin(uTime*1.4)*transformed.y; }' })
@@ -115,8 +125,8 @@ export class Planet {
     const cloth = new THREE.Mesh(g, this.keep(paper(o))); cloth.castShadow = true; cloth.receiveShadow = true; cloth.customDepthMaterial = this.keep(paperShadow({ ...o, key: 'flagd' })); this.flag.add(cloth); this.flag.visible = false; this.root.add(this.flag)
   }
   private makeBirds() {
-    const R = rng(this.world.traits.seed + 77), n = 5, m = this.keep(paper({ double: true, key: 'bird', vertexPars: 'uniform float uFold;', uniforms: { uFold: this.fade }, vertex: '{ float ph=float(gl_InstanceID)*1.9, glide=smoothstep(-.2,.5,sin(uTime*.8+ph)); transformed.y+=abs(position.x)*(sin(uTime*(11.+ph*.3)+ph)*.62*(.25+.75*glide)+.18)*uFold; }' })), o = new THREE.InstancedMesh(this.keep(K.bird('#FFF9EC')), m, n); this.keep(o)
-    const tones = ['#FFF9EC', '#E6AA9E', '#BFD9D9', '#EBC366', '#FFF9EC'].map((c) => new THREE.Color(c)); for (let i = 0; i < n; i++) { o.setColorAt(i, tones[i]!); o.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); this.flock.push({ r: mix(1.3, 1.62, R()), y: mix(0.35, 0.98, R()), a: R() * 6.28, v: mix(0.2, 0.32, R()) * (i % 3 === 2 ? -1 : 1), s: mix(0.075, 0.1, R()), from: new THREE.Vector3((R() - 0.5) * 0.9, 0.98, (R() - 0.3) * 0.5) }) }
+    const R = rng(this.world.traits.seed + 77), n = 5, m = this.keep(paper({ double: true, key: 'bird', vertexPars: 'uniform float uFold;', uniforms: { uFold: this.fade }, vertex: '{ float ph=float(gl_InstanceID)*1.9, glide=smoothstep(-.2,.5,sin(uTime*.8+ph)); float up=gl_InstanceID==0?1.-uFold:0.; transformed.y+=abs(position.x)*mix(sin(uTime*(11.+ph*.3)+ph)*.62*(.25+.75*glide)+.18,1.15+.05*sin(uTime*2.),up); transformed.x*=1.-.45*up; transformed.y+=.03*up*max(0.,sin(uTime*5.)); }' })), o = new THREE.InstancedMesh(this.keep(K.bird('#FFF9EC')), m, n); this.keep(o)
+    const tones = ['#73A7B4', '#E6AA9E', '#BFD9D9', '#EBC366', '#FFF9EC'].map((c) => new THREE.Color(c)); for (let i = 0; i < n; i++) { o.setColorAt(i, tones[i]!); o.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); this.flock.push({ r: mix(1.3, 1.62, R()), y: mix(0.35, 0.98, R()), a: R() * 6.28, v: mix(0.2, 0.32, R()) * (i % 3 === 2 ? -1 : 1), s: mix(0.075, 0.1, R()), from: new THREE.Vector3((R() - 0.5) * 0.9, 0.98, (R() - 0.3) * 0.5) }) }
     o.castShadow = true; this.air.add(o); return o
   }
   private makeSmoke() { const n = this.chimneys.length * 4; if (!n) return; const o = new THREE.InstancedMesh(this.keep(new THREE.IcosahedronGeometry(1, 0)), this.keep(paper({ vertexColors: false, color: '#FFFBF2', key: 'smoke' })), n); this.keep(o); this.puffs = o; this.root.add(o) }
@@ -163,7 +173,8 @@ export class Planet {
     if (this.puffs) { let k = 0; for (const c of this.chimneys) for (let i = 0; i < 4; i++) { const u = (t * 0.16 + i / 4 + c.seed) % 1, on = smooth(0, 0.2, this.lights) * clamp((g - c.when) * 3 - 1), s = c.s * 0.075 * (0.4 + 1.5 * u) * smooth(0, 0.12, u) * (1 - smooth(0.7, 1, u)) * on; this.v.copy(c.p).addScaledVector(c.up, u * 0.17); this.v.x += 0.035 * u * u + 0.006 * Math.sin(u * 9 + i); this.q.setFromAxisAngle(Y, u * 3 + i); this.puffs.setMatrixAt(k++, this.m.compose(this.v, this.q, this.sc.setScalar(Math.max(s, 1e-5)))) } this.puffs.instanceMatrix.needsUpdate = true }
     this.birds.visible = this.birdsAt >= 0
     if (this.birdsAt >= 0) { this.flock.forEach((b, i) => { const e = smooth(0, 2.4, t - this.birdsAt - i * 0.16), a = b.a + (t - this.birdsAt) * b.v; let s = b.s * smooth(0, 0.25, t - this.birdsAt - i * 0.16); this.v.set(Math.sin(a) * b.r, b.y + 0.08 * Math.sin(t * 0.7 + b.a), Math.cos(a) * b.r); this.w.set(Math.cos(a) * Math.sign(b.v), 0.1 * Math.cos(t * 0.7 + b.a), -Math.sin(a) * Math.sign(b.v)); this.v.lerpVectors(b.from, this.v, e); this.v.y += 0.35 * arc(e); if (e < 1) this.w.y += 0.9 * (1 - e)
-      if (i === 0 && this.perch > 0) { this.v.lerp(this.perchAt, smooth(0, 1, this.perch)); this.w.lerp(new THREE.Vector3(0.7, 0, 0.7), this.perch); this.fade.value = 1; if (this.perch > 0.98) s *= 1 }
+      if (i === 0 && this.perch > 0) { this.v.lerp(this.perchAt, smooth(0, 1, this.perch)); this.w.lerp(new THREE.Vector3(0.95, 0.1, 0.3), smooth(0.6, 1, this.perch)); this.v.y -= 0.035 * smooth(0.6, 1, this.perch); s *= 1 + 0.75 * smooth(0.3, 1, this.perch) }
+      if (i === 0) this.fade.value = 1 - smooth(0.8, 0.99, this.perch)
       this.m.lookAt(this.w, new THREE.Vector3(), Y); this.q.setFromRotationMatrix(this.m); this.birds.setMatrixAt(i, this.m.compose(this.v, this.q, this.sc.setScalar(Math.max(s, 1e-5)))) }); this.birds.instanceMatrix.needsUpdate = true }
     for (const w of this.works) { const s = t - w.at, on = w.at > 0 && s > -0.5 && s < 4.6; w.g.visible = on; if (!on) continue; const rise = smooth(-0.5, 0.1, s), away = smooth(3.4, 4.6, s); w.open.value = smooth(0, 1.15, s) * (1 - away * 0.85); w.g.scale.setScalar((w.g.userData.size as number) * mix(0.25, 1, rise) * (1 - 0.7 * away)); w.g.rotation.set(0.25, yaw, 0.18 * Math.sin(s * 0.8)); w.g.children[0]!.position.y = -(1 - rise) * 2.2 - away * 0.9; w.g.children[1]!.position.y = w.g.children[0]!.position.y; w.g.children[1]!.scale.setScalar(1 - away) }
     this.partyU.value = this.party > 0 ? t - this.party : -9; this.confetti.visible = this.party > 0 && t - this.party < 11

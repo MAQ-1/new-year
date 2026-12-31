@@ -9,7 +9,7 @@ export function lettering(portrait: boolean, px: number, after: 'top' | 'bottom'
   const serif = "440 SIZE Fraunces, Georgia, serif", hand = "500 SIZE Caveat, 'Segoe Print', cursive", m = w / 2, k = portrait ? 1 : 1.06
   say('How was your 2026?', m, 0.52 * k, 0.285 * k, serif, '#f00')
   say('Draw it in one line.', m, 0.86 * k, 0.262 * k, hand, '#f00', -0.012)
-  say('Straight, messy, whatever feels right.', m, 1.075 * k, 0.152 * k, hand, '#a80000', -0.008)
+  say('Straight, messy, whatever feels right.', m, 1.075 * k, 0.158 * k, hand, '#d40000', -0.008)
   // a loose arrow into the empty part of the page
   const ax = m + (portrait ? 0.98 : 1.12), ay = 0.98 * k; c.strokeStyle = '#c80000'; c.lineWidth = 0.014
   c.beginPath(); c.moveTo(ax - 0.05, ay - 0.13); c.bezierCurveTo(ax + 0.2, ay - 0.05, ax + 0.2, ay + 0.26, ax - 0.13, ay + 0.4); c.stroke()

@@ -55,7 +55,7 @@ export function imagine(path: Path, t: Traits): World {
   for (const l of path.loops) { if (t.heart || lakes.length >= 4) break; const d = toSphere(l.x, l.y, portrait), e = toSphere(l.x + l.r, l.y, portrait), r = Math.min(gap(d, e), roadGap(d)) - 0.07; if (r > 0.07 && gap(d, SUMMIT) > r + 0.3) lakes.push({ d, r: Math.min(r, 0.42) }) }
 
   // ---- mountains rise beside the sharp turns
-  const peaks: Peak[] = [], room = (d: V3, r: number) => gap(d, SUMMIT) > 0.42 + r * 0.6 && lakes.every((l) => gap(d, l.d) > l.r + r * 0.7) && peaks.every((p) => gap(d, p.d) > (p.r + r) * 0.62)
+  const peaks: Peak[] = [], room = (d: V3, r: number) => gap(d, SUMMIT) > 0.42 + r * 0.6 && gap(d, SUMMIT) < 2.2 && lakes.every((l) => gap(d, l.d) > l.r + r * 0.7) && peaks.every((p) => gap(d, p.d) > (p.r + r) * 0.62)
   const want = Math.round(mix(t.minimal > 0.5 ? 0 : 1, 9, t.peaks) + (t.heart ? -0.5 : 0) + t.forest)
   const corner = path.corners.map((i) => { const P = path.pts, a = P[Math.max(0, i - 7)]!, b = P[i]!, c = P[Math.min(P.length - 1, i + 7)]!, x = 2 * b.x - a.x - c.x, y = 2 * b.y - a.y - c.y, l = Math.hypot(x, y) || 1; return { x: b.x + (x / l) * 0.34, y: b.y + (y / l) * 0.34 } })
   for (let k = 0; k < 240 && peaks.length < want; k++) {
@@ -69,7 +69,9 @@ export function imagine(path: Path, t: Traits): World {
     const side = (k ? -1 : 1) * (S % 2 ? 1 : -1), from = peaks[k] ? around(peaks[k]!.d, peaks[k]!.r * 0.75, R() * 6.283) : around(SUMMIT, 0.46, (side > 0 ? 0.2 : 2.9) + R() * 0.5), to = lakes[k] ? around(lakes[k]!.d, lakes[k]!.r * 0.7, R() * 6.28) : norm([side * 0.96, open[1] - k * 0.3, open[2] + 0.25 * R()]), line: V3[] = [], n = 46, wig = mix(0.05, 0.13, t.river), ph = R() * 6, side3 = norm(cross(from, to)), g = gap(from, to)
     if (g < 0.35 || g > 2.4) continue
     for (let i = 0; i <= n; i++) { const u = i / n, d = slerp(from, to, u), w = wig * Math.sin(u * g * 7 + ph) * Math.sin(Math.min(1, u * 4) * 1.57) * Math.min(1, (1 - u) * 5); line.push(norm([d[0] + side3[0] * w, d[1] + side3[1] * w, d[2] + side3[2] * w])) }
-    if (line.every((d) => gap(d, SUMMIT) > 0.3)) rivers.push(line)
+    // the ribbon stops just inside the shore; the lake takes over from there
+    const l = lakes[k], mouth = l ? line.findIndex((d) => gap(d, l.d) < l.r * 0.93) : -1, run = mouth > 3 ? line.slice(0, mouth + 1) : line
+    if (run.every((d) => gap(d, SUMMIT) > 0.3)) rivers.push(run)
   }
   const riverCos = (d: V3) => { let m = -1; for (const l of rivers) for (const r of l) { const c = dot(r, d); if (c > m) m = c } return m }
   const riverGap = (d: V3) => (rivers.length ? Math.acos(clamp(riverCos(d), -1, 1)) : 9)
@@ -124,7 +126,7 @@ export function imagine(path: Path, t: Traits): World {
 
   // round the back, for anyone who turns the planet
   const camp = seek(300, 0.08, any, (d) => dot(d, FRONT) < -0.1 && dot(d, SUMMIT) > -0.5); if (camp) add('tent', camp, 0.15, {}, 0.09)
-  for (let i = 0; i < 300; i++) { const d = any(); if (dot(d, FRONT) < 0.15 && height(d) < -0.05 && height(around(d, 0.14, 0)) < -0.04 && height(around(d, 0.14, 3)) < -0.04) { add('whale', d, 0.17, { when: 0.8 }); break } }
+  for (let i = 0; i < 300; i++) { const d = any(); if (dot(d, FRONT) < 0.15 && dot(d, SUMMIT) > -0.45 && height(d) < -0.05 && height(around(d, 0.14, 0)) < -0.04 && height(around(d, 0.14, 3)) < -0.04) { add('whale', d, 0.17, { when: 0.8 }); break } }
 
   const clouds = 5 + Math.floor(R() * 2)
   for (let i = 0; i < clouds; i++) { const a = (i / clouds) * 6.283 + R() * 0.5; add('cloud', norm([Math.cos(a), mix(-0.35, 0.5, R()), Math.sin(a)]), mix(0.3, 0.46, R()), { when: 0.55 + 0.06 * i }) }
