@@ -22,6 +22,8 @@ export class Interface {
   tools(v: boolean) { this.on($('tools'), v); if (v) document.body.classList.add('drew') }
   film(v: boolean) { document.body.classList.toggle('film', v) }
   caption(t: string | null) { clearTimeout(this.timer); const c = this.cap; if (!t) { c.classList.remove('on'); return } if (c.classList.contains('on')) { c.classList.remove('on'); this.timer = window.setTimeout(() => { c.textContent = t; c.classList.add('on') }, 170) } else { c.textContent = t; void c.offsetWidth; c.classList.add('on') } }
+  /** Draws the film's words once, too faint to see, so their first real appearance costs nothing. */
+  warm() { const s = $('skip'), c = this.cap; if (c.classList.contains('on')) return; c.textContent = 'The unexpected turns.'; c.setAttribute('aria-hidden', 'true'); c.classList.add('warm'); s.classList.add('warm'); setTimeout(() => { c.classList.remove('warm'); s.classList.remove('warm'); c.removeAttribute('aria-hidden'); if (!c.classList.contains('on')) c.textContent = '' }, 500) }
   greeting(n: number) { this.wish.dataset.n = String(n); this.wish.classList.add('on') }
   arrived() { this.greeting(3); this.on($('actions'), true) }
   panel(away: boolean) { document.body.classList.toggle('reading', away); $('actions').toggleAttribute('inert', away) }

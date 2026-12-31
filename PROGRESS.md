@@ -15,10 +15,10 @@ Branch `paper-world`. The previous site is untouched on `main`.
 
 | Check | Result |
 | --- | --- |
-| 1440x900, full film | about 88 fps; slowest frame 46 ms, none above 15 ms from the fold on |
-| 390x844, CPU slowed 4x, medium quality | 96 to 139 fps; slowest frame 118 ms |
+| 1440x900, full film, production build | 84 to 132 fps on a 144 Hz screen; slowest frame 28 ms |
+| 390x844, CPU slowed 4x, medium quality | 96 to 139 fps; slowest frame 118 ms (measured before the last caption fix) |
 | 390x844, CPU slowed 5x, densest scribble, low quality | 64 to 92 fps during the film; slowest frame 65 ms |
-| Desk visible, local server, cold shader cache | 1.4 s |
+| Desk visible, local server, cold shader cache | 1.2 to 1.8 s |
 | Six replays without reload | geometry, texture and program counts stay level |
 | Download | about 275 KB script, 650 KB paper data, 180 KB fonts and textures |
 

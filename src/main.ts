@@ -133,7 +133,7 @@ class App {
   /** While the visitor is still reading the page, builds an example world so its shaders are ready for the real one. */
   private prime() {
     if (this.strokes.length || this.auto) return; const by = pack({ portrait: this.portrait, strokes: [littleJourney({ x: 0, y: -0.3 }, this.portrait)] }), path = trace(unpack(by)!); let w: World
-    this.priming = true; this.pip.group.visible = false; this.jobs = [() => { w = imagine(path, { ...read(path, by), river: 0.8, lakes: 0.8 }) }, () => this.sheet.setWorld(w), () => { const p = this.primer = new Planet(w, this.sheet, this.stage.tier); this.jobs.push(...p.steps.map((s) => () => { s(); p.steps.shift() }), ...this.warmers(() => p), () => { this.pip.group.removeFromParent(); this.priming = false }) }]
+    this.ui.warm(); this.priming = true; this.pip.group.visible = false; this.jobs = [() => { w = imagine(path, { ...read(path, by), river: 0.8, lakes: 0.8 }) }, () => this.sheet.setWorld(w), () => { const p = this.primer = new Planet(w, this.sheet, this.stage.tier); this.jobs.push(...p.steps.map((s) => () => { s(); p.steps.shift() }), ...this.warmers(() => p), () => { this.pip.group.removeFromParent(); this.priming = false }) }]
   }
   private go() { if (this.state !== 'desk' || !this.strokes.length) return; this.going = true; this.ui.tools(false) }
   private begin() { this.cut = false; this.prepare(); if (!this.film || !this.built) return; this.going = false; this.state = 'film'; this.desk.release(); this.stage.renderer.domElement.style.cursor = ''; this.pip.group.visible = true; this.film.update(0); this.sound.pop(); this.ui.film(true); try { history.replaceState(null, '', location.pathname + location.search) } catch { /* sandboxed */ } }
